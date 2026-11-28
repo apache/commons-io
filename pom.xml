@@ -77,7 +77,7 @@ file comparators, endian transformation classes, and much more.
     </dependency>
     <dependency>
       <groupId>org.mockito</groupId>
-      <artifactId>mockito-inline</artifactId>
+      <artifactId>mockito-core</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -144,7 +144,6 @@ file comparators, endian transformation classes, and much more.
     <commons.scmPubCheckoutDirectory>site-content</commons.scmPubCheckoutDirectory>
     <commons.bytebuddy.version>1.18.17</commons.bytebuddy.version>
     <japicmp.skip>false</japicmp.skip>
-    <commons.release.isDistModule>true</commons.release.isDistModule>
     <!-- JaCoCo: Don't make code coverage worse than: -->
     <commons.jacoco.haltOnFailure>true</commons.jacoco.haltOnFailure>
     <commons.jacoco.classRatio>0.98</commons.jacoco.classRatio>
@@ -153,10 +152,6 @@ file comparators, endian transformation classes, and much more.
     <commons.jacoco.branchRatio>0.85</commons.jacoco.branchRatio>
     <commons.jacoco.lineRatio>0.90</commons.jacoco.lineRatio>
     <commons.jacoco.complexityRatio>0.85</commons.jacoco.complexityRatio>
-    <!-- Java 21 and up -->
-    <EnableDynamicAgentLoading></EnableDynamicAgentLoading>
-    <!-- Java 28 and up -->
-    <AllowNonSerializableConstruction></AllowNonSerializableConstruction>
   </properties>
   <build>
     <!-- japicmp:cmp needs package to work from a jar -->
@@ -215,8 +210,8 @@ file comparators, endian transformation classes, and much more.
           <forkCount>1</forkCount>
           <reuseForks>false</reuseForks>
           <!-- Limit memory size see IO-161 -->
-          <!-- Mockito inline may need -XX:+EnableDynamicAgentLoading -->
-          <argLine>@{argLine} -Xmx25M ${EnableDynamicAgentLoading} ${AllowNonSerializableConstruction}</argLine>
+          <!-- @{argLine} keeps the JaCoCo agent and the options from commons-parent -->
+          <argLine>@{argLine} -Xmx25M</argLine>
         </configuration>
       </plugin>
       <plugin>
@@ -325,33 +320,25 @@ file comparators, endian transformation classes, and much more.
         </plugins>
       </build>
     </profile>
+    <!--
+      Profiles activated by the version of the JDK running the build, following the commons-parent conventions:
+      - java-N-up: adds configuration only understood by Java N and later.
+      - java-below-N: downgrades plugins and test dependencies that require Java N.
+      Profiles are declared from the highest to the lowest N.
+    -->
     <profile>
-      <id>java9-compile</id>
+      <id>java-below-11</id>
       <activation>
-        <jdk>[9,)</jdk>
+        <jdk>(,11)</jdk>
       </activation>
-      <properties>
-        <maven.compiler.release>8</maven.compiler.release>
-      </properties>
-    </profile>
-    <profile>
-      <id>java21-up</id>
-      <activation>
-        <jdk>[21,)</jdk>
-      </activation>
-      <properties>
-        <EnableDynamicAgentLoading>-XX:+EnableDynamicAgentLoading</EnableDynamicAgentLoading>  
-      </properties>
-    </profile>
-    <profile>
-      <id>java28-up</id>
-      <activation>
-        <jdk>[28,)</jdk>
-      </activation>
-      <properties>
-        <!-- Mockito/Objenesis uses ReflectionFactory to construct instances. -->
-        <AllowNonSerializableConstruction>-Djdk.reflect.allowNonSerializableConstruction=true</AllowNonSerializableConstruction>
-      </properties>
+      <dependencies>
+        <!-- Mockito 4 needs mockito-inline for static mocks, Mockito 5 uses the inline mock maker by default -->
+        <dependency>
+          <groupId>org.mockito</groupId>
+          <artifactId>mockito-inline</artifactId>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
     </profile>
     <profile>
       <!-- Profile to build and run the benchmarks. Use 'mvn test -Pbenchmark', and add '-Dbenchmark=foo' to run only the foo benchmark -->
