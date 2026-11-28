@@ -26,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.File;
 import java.io.IOException;
@@ -52,8 +51,10 @@ import org.apache.commons.io.test.TestUtils;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.SystemProperties;
-import org.apache.commons.lang3.SystemUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -209,8 +210,8 @@ class PathUtilsTest extends AbstractTempDirTest {
 
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows resolves parent traversal differently from POSIX systems")
     void testCreateDirectoriesSymlinkParentTraversal(final boolean absoluteTarget) throws IOException {
-        assumeFalse(SystemUtils.IS_OS_WINDOWS, "Windows resolves parent traversal differently from POSIX systems");
         final Path fixture = Files.createTempDirectory(current().toAbsolutePath().normalize(), "path-utils-");
         try {
             final Path linkDir = Files.createDirectories(fixture.resolve("linkDir"));
@@ -270,9 +271,6 @@ class PathUtilsTest extends AbstractTempDirTest {
         for (final File f : File.listRoots()) {
             assertNull(PathUtils.getBaseName(f.toPath()));
         }
-        if (SystemUtils.IS_OS_WINDOWS) {
-            assertNull(PathUtils.getBaseName(Paths.get("C:\\")));
-        }
     }
 
     @Test
@@ -283,21 +281,34 @@ class PathUtilsTest extends AbstractTempDirTest {
     }
 
     @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void testGetBaseNamePathWindowsRoot() {
+        assertNull(PathUtils.getBaseName(Paths.get("C:\\")));
+    }
+
+    @Test
+    @DisabledOnOs(OS.MAC)
     void testGetDosFileAttributeView() {
         // dir
         final DosFileAttributeView dosFileAttributeView = PathUtils.getDosFileAttributeView(current());
         final Path path = Paths.get("this-file-does-not-exist-at.all");
         assertFalse(Files.exists(path));
-        if (SystemUtils.IS_OS_MAC) {
-            assertNull(dosFileAttributeView);
-            // missing file
-            assertNull(PathUtils.getDosFileAttributeView(path));
-        } else {
-            assertNotNull(dosFileAttributeView);
-            // missing file
-            assertNotNull(PathUtils.getDosFileAttributeView(path));
-        }
-        // null
+        assertNotNull(dosFileAttributeView);
+        // missing file
+        assertNotNull(PathUtils.getDosFileAttributeView(path));
+    }
+
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void testGetDosFileAttributeViewMac() {
+        assertNull(PathUtils.getDosFileAttributeView(current()));
+        final Path path = Paths.get("this-file-does-not-exist-at.all");
+        assertFalse(Files.exists(path));
+        assertNull(PathUtils.getDosFileAttributeView(path));
+    }
+
+    @Test
+    void testGetDosFileAttributeViewNull() {
         assertThrows(NullPointerException.class, () -> PathUtils.getDosFileAttributeView(null));
     }
 
@@ -316,11 +327,12 @@ class PathUtilsTest extends AbstractTempDirTest {
         assertEquals("", PathUtils.getExtension(Paths.get("a\\b\\c")));
         assertEquals("", PathUtils.getExtension(Paths.get("C:\\temp\\foo.bar\\README")));
         assertEquals("ext", PathUtils.getExtension(Paths.get("../filename.ext")));
+    }
 
-        if (File.separatorChar != '\\') {
-            // Upwards compatibility:
-            assertEquals("txt", PathUtils.getExtension(Paths.get("foo.exe:bar.txt")));
-        }
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void testGetExtensionWithColon() {
+        assertEquals("txt", PathUtils.getExtension(Paths.get("foo.exe:bar.txt")));
     }
 
     @Test
@@ -538,13 +550,11 @@ class PathUtilsTest extends AbstractTempDirTest {
     }
 
     @Test
+    @DisabledOnOs(OS.LINUX)
     void testSetReadOnlyFile() throws IOException {
         final Path resolved = tempDirPath.resolve("testSetReadOnlyFile.txt");
         // Ask now, as we are allowed before editing parent permissions.
         final boolean isPosix = PathUtils.isPosix(tempDirPath);
-
-        // TEMP HACK
-        assumeFalse(SystemUtils.IS_OS_LINUX);
 
         PathUtils.writeString(resolved, "test", StandardCharsets.UTF_8);
         final boolean readable = Files.isReadable(resolved);
