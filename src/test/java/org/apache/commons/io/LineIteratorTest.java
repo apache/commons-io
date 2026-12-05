@@ -16,9 +16,11 @@
  */
 package org.apache.commons.io;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,9 +36,12 @@ import java.nio.file.NoSuchFileException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests {@link LineIterator}.
@@ -291,6 +296,37 @@ class LineIteratorTest {
         try (LineIterator li = new LineIterator(reader)) {
             assertThrows(IllegalStateException.class, li::hasNext);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testNextWithReadAndCloseFailure(final boolean sameFailure) {
+        final IOException readFailure = new IOException("read");
+        final AssertionError closeFailure = new AssertionError("close");
+        final AtomicInteger closeCount = new AtomicInteger();
+        final BufferedReader reader = new BufferedReader(new StringReader("")) {
+            @Override
+            public void close() throws IOException {
+                closeCount.incrementAndGet();
+                super.close();
+                if (sameFailure) {
+                    throw readFailure;
+                }
+                throw closeFailure;
+            }
+
+            @Override
+            public String readLine() throws IOException {
+                throw readFailure;
+            }
+        };
+        @SuppressWarnings("resource") // hasNext() closes the reader on failure.
+        final LineIterator iterator = new LineIterator(reader);
+        final IllegalStateException actual = assertThrows(IllegalStateException.class, iterator::hasNext);
+        assertSame(readFailure, actual.getCause());
+        assertArrayEquals(sameFailure ? new Throwable[0] : new Throwable[] {closeFailure}, readFailure.getSuppressed());
+        assertEquals(1, closeCount.get());
+        assertFalse(iterator.hasNext());
     }
 
     @Test

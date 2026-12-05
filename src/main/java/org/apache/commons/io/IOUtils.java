@@ -1154,7 +1154,13 @@ public class IOUtils {
     }
 
     /**
-     * Closes a {@link Closeable} unconditionally and adds any exception thrown by the {@code close()} to the given Throwable.
+     * Closes a {@link Closeable} and adds a distinct closing failure to the given throwable as a suppressed exception.
+     *
+     * <p>
+     * Any {@link Throwable} thrown while closing, including an {@link Error}, is added to the given throwable unless it is the same instance.
+     * If suppression is disabled on the given throwable, the closing failure is not added. This method returns the given throwable without throwing it.
+     * </p>
+     *
      * <p>
      * For example:
      * </p>
@@ -1168,19 +1174,28 @@ public class IOUtils {
      *     throw IOUtils.closeQuietlySuppress(closeable, e);
      * }
      * </pre>
+     *
      * <p>
      * Also consider using a try-with-resources statement where appropriate.
      * </p>
      *
      * @param <T>       The Throwable type.
      * @param closeable The object to close, may be null or already closed.
-     * @param throwable Add the exception throw by the closeable to the given Throwable.
-     * @return The given Throwable.
+     * @param throwable The non-null throwable to which to add the closing failure.
+     * @return The given throwable.
+     * @throws NullPointerException if {@code throwable} is null, before attempting to close {@code closeable}.
      * @since 2.22.0
      * @see Throwable#addSuppressed(Throwable)
      */
     public static <T extends Throwable> T closeQuietlySuppress(final Closeable closeable, final T throwable) {
-        closeQuietly(closeable, throwable::addSuppressed);
+        Objects.requireNonNull(throwable, "throwable");
+        try {
+            close(closeable);
+        } catch (final Throwable closeFailure) {
+            if (closeFailure != throwable) {
+                throwable.addSuppressed(closeFailure);
+            }
+        }
         return throwable;
     }
 
