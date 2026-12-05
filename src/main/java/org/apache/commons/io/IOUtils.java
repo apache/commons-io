@@ -743,14 +743,12 @@ public class IOUtils {
      * @since 2.7
      */
     public static void close(final Closeable closeable, final IOConsumer<IOException> consumer) throws IOException {
-        if (closeable != null) {
-            try {
-                closeable.close();
-            } catch (final IOException e) {
-                IOConsumer.accept(consumer, e);
-            } catch (final Exception e) {
-                IOConsumer.accept(consumer, new IOException(e));
-            }
+        try {
+            close(closeable);
+        } catch (final IOException e) {
+            IOConsumer.accept(consumer, e);
+        } catch (final Exception e) {
+            IOConsumer.accept(consumer, new IOException(e));
         }
     }
 
@@ -816,7 +814,7 @@ public class IOUtils {
      * @see Throwable#addSuppressed(Throwable)
      */
     public static void closeQuietly(final Closeable closeable) {
-        closeQuietly(closeable, (Consumer<Exception>) null);
+        closeQ(closeable);
     }
 
     /**
@@ -881,13 +879,11 @@ public class IOUtils {
      * @since 2.7
      */
     public static void closeQuietly(final Closeable closeable, final Consumer<Exception> consumer) {
-        if (closeable != null) {
-            try {
-                closeable.close();
-            } catch (final Exception e) {
-                if (consumer != null) {
-                    consumer.accept(e);
-                }
+        try {
+            close(closeable);
+        } catch (final Exception e) {
+            if (consumer != null) {
+                consumer.accept(e);
             }
         }
     }
