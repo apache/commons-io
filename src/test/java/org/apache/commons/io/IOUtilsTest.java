@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -70,6 +69,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -142,6 +142,15 @@ class IOUtilsTest {
     public static void beforeAll() {
         // Not required, just to exercise the method and make sure there are no adverse side-effect when recycling thread locals.
         IO.clear();
+    }
+
+    /**
+     * Supplies closing failures from each branch of the throwable hierarchy.
+     *
+     * @return The closing failures.
+     */
+    static Stream<Throwable> closeFailures() {
+        return Stream.of(new IOException("close"), new IllegalStateException("close"), new AssertionError("close"), new Throwable("close"));
     }
 
     static Stream<Arguments> invalidRead_InputStream_Offset_ArgumentsProvider() {
@@ -546,6 +555,16 @@ class IOUtilsTest {
     }
 
     @Test
+    void testCloseQuietly_CloseableError() {
+        final AssertionError failure = new AssertionError("close");
+        final Closeable closeable = () -> {
+            throw failure;
+        };
+        assertSame(failure, assertThrows(AssertionError.class, () -> IOUtils.closeQuietly(closeable)));
+        assertSame(failure, assertThrows(AssertionError.class, () -> IOUtils.closeQuietly(closeable, e -> fail("Unexpected callback"))));
+    }
+
+    @Test
     void testCloseQuietly_CloseableException() {
         // IOException
         assertDoesNotThrow(() -> IOUtils.closeQuietly(BrokenInputStream.INSTANCE));
@@ -669,16 +688,74 @@ class IOUtilsTest {
         });
     }
 
-    @SuppressWarnings("resource")
+    @ParameterizedTest
+    @MethodSource("closeFailures")
+    void testCloseQuietlySuppress_CloseableThrowableAddSuppressed(final Throwable closeFailure) {
+        final IOException primary = new IOException("primary");
+        final IOException previous = new IOException("previous");
+        primary.addSuppressed(previous);
+        final AtomicInteger closeCount = new AtomicInteger();
+        @SuppressWarnings("resource") // The method under test closes the stream.
+        final BrokenInputStream closeable = new BrokenInputStream(() -> {
+            closeCount.incrementAndGet();
+            return closeFailure;
+        });
+        assertSame(primary, IOUtils.closeQuietlySuppress(closeable, primary));
+        assertEquals(1, closeCount.get());
+        assertArrayEquals(new Throwable[] {previous, closeFailure}, primary.getSuppressed());
+    }
+
     @Test
-    void testCloseQuietlySuppress_CloseableIOExceptionAddSuppressed() {
-        final Throwable e = new Exception("test").fillInStackTrace();
-        assertEquals(0, e.getSuppressed().length);
-        assertSame(e, IOUtils.closeQuietlySuppress(new BrokenInputStream(new EOFException("Suppressed").fillInStackTrace()), e));
-        assertEquals(1, e.getSuppressed().length);
-        final Throwable suppressed0 = e.getSuppressed()[0];
-        assertInstanceOf(EOFException.class, suppressed0);
-        assertEquals("Suppressed", suppressed0.getMessage());
+    void testCloseQuietlySuppress_NullCloseable() {
+        final IOException primary = new IOException("primary");
+        assertSame(primary, IOUtils.closeQuietlySuppress(null, primary));
+        assertEquals(0, primary.getSuppressed().length);
+    }
+
+    @Test
+    void testCloseQuietlySuppress_NullThrowable() {
+        final AtomicInteger closeCount = new AtomicInteger();
+        assertThrows(NullPointerException.class, () -> IOUtils.closeQuietlySuppress(closeCount::incrementAndGet, null));
+        assertEquals(0, closeCount.get());
+        assertThrows(NullPointerException.class, () -> IOUtils.closeQuietlySuppress(null, null));
+    }
+
+    @ParameterizedTest
+    @MethodSource("closeFailures")
+    void testCloseQuietlySuppress_SameThrowable(final Throwable primary) {
+        final AtomicInteger closeCount = new AtomicInteger();
+        @SuppressWarnings("resource") // The method under test closes the stream.
+        final BrokenInputStream closeable = new BrokenInputStream(() -> {
+            closeCount.incrementAndGet();
+            return primary;
+        });
+        assertSame(primary, IOUtils.closeQuietlySuppress(closeable, primary));
+        assertEquals(1, closeCount.get());
+        assertEquals(0, primary.getSuppressed().length);
+    }
+
+    @Test
+    void testCloseQuietlySuppress_SuccessfulClose() {
+        final IOException primary = new IOException("primary");
+        final AtomicInteger closeCount = new AtomicInteger();
+        assertSame(primary, IOUtils.closeQuietlySuppress(closeCount::incrementAndGet, primary));
+        assertEquals(1, closeCount.get());
+        assertEquals(0, primary.getSuppressed().length);
+    }
+
+    @Test
+    void testCloseQuietlySuppress_SuppressionDisabled() {
+        final Throwable primary = new Throwable("primary", null, false, false) {
+            private static final long serialVersionUID = 1L;
+        };
+        final AtomicInteger closeCount = new AtomicInteger();
+        final Closeable closeable = () -> {
+            closeCount.incrementAndGet();
+            throw new AssertionError("close");
+        };
+        assertSame(primary, IOUtils.closeQuietlySuppress(closeable, primary));
+        assertEquals(1, closeCount.get());
+        assertEquals(0, primary.getSuppressed().length);
     }
 
     @Test
