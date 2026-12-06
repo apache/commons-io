@@ -22,6 +22,7 @@ import java.io.OutputStream;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.function.IOConsumer;
 import org.apache.commons.io.function.IOFunction;
+import org.apache.commons.io.function.IORunnable;
 
 /**
  * An output stream which triggers an event on the first write that causes
@@ -122,16 +123,25 @@ public class ThresholdingOutputStream extends OutputStream {
 
     /**
      * Closes this output stream and releases any system resources associated with this stream.
+     * <p>
+     * Attempts to close the underlying stream even if flushing fails. The first failure is propagated, with any distinct closing failure suppressed.
+     * A failure may leave incomplete or corrupted output, including when closing the underlying stream retries buffered writes.
+     * </p>
      *
      * @throws IOException Thrown if an error occurs.
      */
     @Override
     public void close() throws IOException {
-        try {
-            flush();
-        } catch (final IOException ignored) {
-            // ignore
-        }
+        IORunnable.run(this::flush, ignored -> closeStream());
+        closeStream();
+    }
+
+    /**
+     * Closes the underlying stream through the subclass stream accessor.
+     *
+     * @throws IOException if obtaining or closing the stream fails.
+     */
+    private void closeStream() throws IOException {
         // TODO for 4.0: Replace with getOutputStream()
         getStream().close();
     }
