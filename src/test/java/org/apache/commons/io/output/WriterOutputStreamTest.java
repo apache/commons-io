@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
@@ -108,6 +109,22 @@ class WriterOutputStreamTest {
         assertSame(failure, assertThrows(IOException.class, out::close));
         assertEquals("abc", writer.toString());
         assertEquals(1, closes.get());
+        assertEquals(0, failure.getSuppressed().length);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testCloseFailureWithoutWriter(final boolean malformedInput) throws IOException {
+        // Exercise the nullable writer accepted by the legacy construction path without using a deprecated constructor.
+        final WriterOutputStream out = new WriterOutputStream.Builder() {
+            @Override
+            public Writer getWriter() {
+                return null;
+            }
+        }.setCharsetDecoder(StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)).get();
+        out.write(malformedInput ? new byte[] {(byte) 0xc3} : "abc".getBytes(StandardCharsets.UTF_8));
+        final Class<? extends Exception> expectedType = malformedInput ? IOException.class : NullPointerException.class;
+        final Exception failure = assertThrows(expectedType, out::close);
         assertEquals(0, failure.getSuppressed().length);
     }
 

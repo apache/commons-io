@@ -34,6 +34,7 @@ import org.apache.commons.io.Charsets;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.build.AbstractStreamBuilder;
 import org.apache.commons.io.charset.CharsetDecoders;
+import org.apache.commons.io.function.IORunnable;
 
 /**
  * {@link OutputStream} implementation that transforms a byte stream to a character stream using a specified charset encoding and writes the resulting stream to
@@ -377,13 +378,10 @@ public class WriterOutputStream extends OutputStream {
      */
     @Override
     public void close() throws IOException {
-        try {
+        IORunnable.run(() -> {
             processInput(true);
             flushOutput();
-        } catch (final IOException | RuntimeException | Error failure) {
-            IOUtils.closeQuietlySuppress(writer, failure);
-            throw failure;
-        }
+        }, ignored -> IOUtils.close(writer));
         writer.close();
     }
 

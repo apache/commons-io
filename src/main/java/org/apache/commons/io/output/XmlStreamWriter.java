@@ -33,6 +33,7 @@ import java.util.regex.Matcher;
 import org.apache.commons.io.Charsets;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.build.AbstractStreamBuilder;
+import org.apache.commons.io.function.IORunnable;
 import org.apache.commons.io.input.XmlStreamReader;
 
 /**
@@ -207,16 +208,13 @@ public class XmlStreamWriter extends Writer {
      */
     @Override
     public void close() throws IOException {
-        try {
+        IORunnable.run(() -> {
             if (writer == null) {
                 charset = defaultCharset;
                 writer = new OutputStreamWriter(out, charset);
                 writer.write(prologWriter.toString());
             }
-        } catch (final IOException | RuntimeException | Error failure) {
-            IOUtils.closeQuietlySuppress(writer != null ? writer : out, failure);
-            throw failure;
-        }
+        }, ignored -> IOUtils.close(writer != null ? writer : out));
         writer.close();
     }
 

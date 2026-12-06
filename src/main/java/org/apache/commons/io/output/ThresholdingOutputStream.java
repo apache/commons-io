@@ -22,6 +22,7 @@ import java.io.OutputStream;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.function.IOConsumer;
 import org.apache.commons.io.function.IOFunction;
+import org.apache.commons.io.function.IORunnable;
 
 /**
  * An output stream which triggers an event on the first write that causes
@@ -131,12 +132,7 @@ public class ThresholdingOutputStream extends OutputStream {
      */
     @Override
     public void close() throws IOException {
-        try {
-            flush();
-        } catch (final IOException | RuntimeException | Error failure) {
-            IOUtils.closeQuietlySuppress(this::closeStream, failure);
-            throw failure;
-        }
+        IORunnable.run(this::flush, ignored -> closeStream());
         closeStream();
     }
 

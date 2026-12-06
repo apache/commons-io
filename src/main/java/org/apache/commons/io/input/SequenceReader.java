@@ -26,6 +26,7 @@ import java.util.Iterator;
 import java.util.Objects;
 
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.io.function.IORunnable;
 import org.apache.commons.io.function.Uncheck;
 
 /**
@@ -79,19 +80,16 @@ public class SequenceReader extends Reader {
         closed = true;
         final Reader current = reader;
         reader = null;
-        try {
+        IORunnable.run(() -> {
             IOUtils.close(current);
             while (readers.hasNext()) {
                 IOUtils.close(readers.next());
             }
-        } catch (final IOException | RuntimeException | Error failure) {
-            IOUtils.closeQuietlySuppress(() -> {
-                while (readers.hasNext()) {
-                    IOUtils.closeQuietlySuppress(readers.next(), failure);
-                }
-            }, failure);
-            throw failure;
-        }
+        }, failure -> {
+            while (readers.hasNext()) {
+                IOUtils.closeQuietlySuppress(readers.next(), failure);
+            }
+        });
     }
 
     /**
