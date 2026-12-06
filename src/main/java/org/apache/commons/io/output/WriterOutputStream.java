@@ -367,15 +367,23 @@ public class WriterOutputStream extends OutputStream {
     }
 
     /**
-     * Close the stream. Any remaining content accumulated in the output buffer will be written to the underlying {@link Writer}. After that
-     * {@link Writer#close()} will be called.
+     * Closes the stream after decoding and writing any remaining buffered content to the underlying {@link Writer}.
+     * <p>
+     * Attempts to close the writer even if decoding or writing fails. The first failure is propagated, with any distinct closing failure suppressed.
+     * A failure may leave incomplete or corrupted output.
+     * </p>
      *
      * @throws IOException Thrown if an I/O error occurs.
      */
     @Override
     public void close() throws IOException {
-        processInput(true);
-        flushOutput();
+        try {
+            processInput(true);
+            flushOutput();
+        } catch (final IOException | RuntimeException | Error failure) {
+            IOUtils.closeQuietlySuppress(writer, failure);
+            throw failure;
+        }
         writer.close();
     }
 

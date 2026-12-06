@@ -20,15 +20,22 @@ package org.apache.commons.io.output;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Tests {@link ThresholdingOutputStream}. See also the subclass {@link DeferredFileOutputStream}.
@@ -36,6 +43,17 @@ import org.junit.jupiter.api.Test;
  * @see DeferredFileOutputStream
  */
 class ThresholdingOutputStreamTest {
+
+    static Stream<Arguments> closeFailures() {
+        final IOException same = new IOException("same");
+        return Stream.of(
+                Arguments.of(new IOException("flush"), null),
+                Arguments.of(new IOException("flush"), new IOException("close")),
+                Arguments.of(new IOException("flush"), new IllegalStateException("close")),
+                Arguments.of(new IllegalStateException("flush"), new AssertionError("close")),
+                Arguments.of(new AssertionError("flush"), new IOException("close")),
+                Arguments.of(same, same));
+    }
 
     /**
      * Asserts initial state without changing it.
@@ -48,6 +66,107 @@ class ThresholdingOutputStreamTest {
         assertFalse(out.isThresholdExceeded());
         assertEquals(expectedThreshold, out.getThreshold());
         assertEquals(expectedByeCount, out.getByteCount());
+    }
+
+    @Test
+    void testCloseFailureOnly() {
+        final IOException failure = new IOException("close");
+        final AtomicInteger closes = new AtomicInteger();
+        final OutputStream delegate = new BrokenOutputStream(method -> {
+            closes.incrementAndGet();
+            return failure;
+        }) {
+            @Override
+            public void flush() {
+                // Successful flush.
+            }
+        };
+        final ThresholdingOutputStream out = new ThresholdingOutputStream(1, null, ignored -> delegate);
+        assertSame(failure, assertThrows(IOException.class, out::close));
+        assertEquals(1, closes.get());
+        assertEquals(0, failure.getSuppressed().length);
+    }
+
+    @ParameterizedTest
+    @MethodSource("closeFailures")
+    void testCloseFlushFailure(final Throwable failure, final Throwable closeFailure) {
+        final AtomicInteger closes = new AtomicInteger();
+        final OutputStream delegate = new BrokenOutputStream(failure) {
+            @Override
+            public void close() throws IOException {
+                closes.incrementAndGet();
+                if (closeFailure != null) {
+                    new BrokenOutputStream(closeFailure).close();
+                }
+            }
+        };
+        final ThresholdingOutputStream out = new ThresholdingOutputStream(1, null, ignored -> delegate);
+        assertSame(failure, assertThrows(failure.getClass(), out::close));
+        assertEquals(1, closes.get());
+        if (closeFailure == null || closeFailure == failure) {
+            assertEquals(0, failure.getSuppressed().length);
+        } else {
+            assertEquals(1, failure.getSuppressed().length);
+            assertSame(closeFailure, failure.getSuppressed()[0]);
+        }
+    }
+
+    @Test
+    void testCloseFlushOverrideAndStreamAccessorFailure() {
+        final IOException failure = new IOException("flush");
+        final IOException closeFailure = new IOException("get stream");
+        final AtomicInteger accesses = new AtomicInteger();
+        final ThresholdingOutputStream out = new ThresholdingOutputStream(1) {
+            @Override
+            public void flush() throws IOException {
+                throw failure;
+            }
+
+            @Override
+            protected OutputStream getOutputStream() throws IOException {
+                accesses.incrementAndGet();
+                throw closeFailure;
+            }
+        };
+        assertSame(failure, assertThrows(IOException.class, out::close));
+        assertEquals(1, accesses.get());
+        assertEquals(1, failure.getSuppressed().length);
+        assertSame(closeFailure, failure.getSuppressed()[0]);
+    }
+
+    @Test
+    void testCloseReportsPartialBufferedWrite() throws IOException {
+        final IOException failure = new IOException("partial write");
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        final AtomicInteger writes = new AtomicInteger();
+        final AtomicInteger closes = new AtomicInteger();
+        final OutputStream delegate = new OutputStream() {
+            @Override
+            public void close() {
+                closes.incrementAndGet();
+            }
+
+            @Override
+            public void write(final byte[] data, final int offset, final int length) throws IOException {
+                if (writes.getAndIncrement() == 0) {
+                    bytes.write(data, offset, 1);
+                    throw failure;
+                }
+                bytes.write(data, offset, length);
+            }
+
+            @Override
+            public void write(final int value) {
+                bytes.write(value);
+            }
+        };
+        final BufferedOutputStream buffered = new BufferedOutputStream(delegate);
+        final ThresholdingOutputStream out = new ThresholdingOutputStream(100, null, ignored -> buffered);
+        out.write("abc".getBytes(StandardCharsets.UTF_8));
+        assertSame(failure, assertThrows(IOException.class, out::close));
+        assertEquals(1, closes.get());
+        // Closing the delegate retries its buffered bytes; the failure must still be reported.
+        assertEquals("aabc", bytes.toString(StandardCharsets.UTF_8));
     }
 
     @Test
@@ -92,8 +211,9 @@ class ThresholdingOutputStreamTest {
                 assertEquals(0, counter.get());
             }
         });
-        // Should only happen on close
-        assertEquals("Broken output stream: close()", e.getMessage());
+        assertEquals("Broken output stream: flush()", e.getMessage());
+        assertEquals(1, e.getSuppressed().length);
+        assertEquals("Broken output stream: close()", e.getSuppressed()[0].getMessage());
     }
 
     @Test
@@ -129,6 +249,14 @@ class ThresholdingOutputStreamTest {
     @Test
     void testSetByteCountStream() throws IOException {
         final AtomicBoolean reached = new AtomicBoolean();
+        final AtomicInteger closes = new AtomicInteger();
+        final ByteArrayOutputStream delegate = new ByteArrayOutputStream(4) {
+            @Override
+            public void close() throws IOException {
+                closes.incrementAndGet();
+                super.close();
+            }
+        };
         final int initCount = 2;
         final int threshold = 3;
         try (ThresholdingOutputStream out = new ThresholdingOutputStream(threshold) {
@@ -138,7 +266,7 @@ class ThresholdingOutputStreamTest {
 
             @Override
             protected OutputStream getStream() throws IOException {
-                return new ByteArrayOutputStream(4);
+                return delegate;
             }
 
             @Override
@@ -154,6 +282,7 @@ class ThresholdingOutputStreamTest {
             assertTrue(reached.get());
             assertTrue(out.isThresholdExceeded());
         }
+        assertEquals(1, closes.get());
     }
 
     @Test

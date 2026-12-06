@@ -18,14 +18,26 @@ package org.apache.commons.io.output;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CharsetEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junitpioneer.jupiter.DefaultLocale;
 
 /**
@@ -48,6 +60,110 @@ class XmlStreamWriterTest {
     /** Unicode: support everything */
     private static final String TEXT_UNICODE = TEXT_LATIN1 + ", " + TEXT_LATIN7
             + ", " + TEXT_LATIN15 + ", " + TEXT_EUC_JP;
+
+    static Stream<Arguments> closeFailures() {
+        final IOException same = new IOException("same");
+        return Stream.of(
+                Arguments.of(new IOException("write"), null),
+                Arguments.of(new IOException("write"), new IOException("close")),
+                Arguments.of(new IOException("write"), new AssertionError("close")),
+                Arguments.of(new IllegalStateException("write"), new IOException("close")),
+                Arguments.of(new AssertionError("write"), new IllegalStateException("close")),
+                Arguments.of(same, same));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testCloseFailureOnly(final boolean detectEncoding) throws IOException {
+        final IOException failure = new IOException("close");
+        final AtomicInteger closes = new AtomicInteger();
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream() {
+            @Override
+            public void close() throws IOException {
+                closes.incrementAndGet();
+                throw failure;
+            }
+        };
+        final XmlStreamWriter writer = XmlStreamWriter.builder().setOutputStream(bytes).setCharset(StandardCharsets.UTF_8).get();
+        final String content = detectEncoding ? "<root/>" : "<?xml";
+        writer.write(content);
+        assertSame(failure, assertThrows(IOException.class, writer::close));
+        assertEquals(content, new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+        assertEquals(1, closes.get());
+        assertEquals(0, failure.getSuppressed().length);
+    }
+
+    @Test
+    void testCloseInitializationFailure() throws IOException {
+        final IllegalStateException failure = new IllegalStateException("encoder");
+        final IOException closeFailure = new IOException("close");
+        final AtomicInteger closes = new AtomicInteger();
+        final Charset charset = new Charset("X-failing-encoder", null) {
+            @Override
+            public boolean contains(final Charset other) {
+                return false;
+            }
+
+            @Override
+            public CharsetDecoder newDecoder() {
+                return StandardCharsets.UTF_8.newDecoder();
+            }
+
+            @Override
+            public CharsetEncoder newEncoder() {
+                throw failure;
+            }
+        };
+        final OutputStream out = new BrokenOutputStream(method -> {
+            closes.incrementAndGet();
+            return closeFailure;
+        });
+        final XmlStreamWriter writer = XmlStreamWriter.builder().setOutputStream(out).setCharset(charset).get();
+        assertSame(failure, assertThrows(IllegalStateException.class, writer::close));
+        assertEquals(1, closes.get());
+        assertArrayEquals(new Throwable[] {closeFailure}, failure.getSuppressed());
+    }
+
+    @ParameterizedTest
+    @MethodSource("closeFailures")
+    void testCloseWritingFailure(final Throwable failure, final Throwable closeFailure) throws IOException {
+        final AtomicInteger writes = new AtomicInteger();
+        final AtomicInteger closes = new AtomicInteger();
+        final OutputStream out = new BrokenOutputStream(failure) {
+            @Override
+            public void close() throws IOException {
+                closes.incrementAndGet();
+                if (closeFailure != null) {
+                    new BrokenOutputStream(closeFailure).close();
+                }
+            }
+
+            @Override
+            public void flush() {
+                // Successful flush.
+            }
+
+            @Override
+            public void write(final byte[] bytes, final int offset, final int length) throws IOException {
+                if (writes.getAndIncrement() == 0) {
+                    super.write(bytes, offset, length);
+                }
+            }
+        };
+        final XmlStreamWriter writer = XmlStreamWriter.builder().setOutputStream(out).setCharset(StandardCharsets.UTF_16BE).get();
+        final char[] spaces = new char[6000];
+        Arrays.fill(spaces, ' ');
+        // The declaration fits in the prolog buffer, but its encoded bytes overflow the writer's buffer on close.
+        writer.write("<?xml" + new String(spaces));
+        assertEquals(0, writes.get());
+        assertSame(failure, assertThrows(failure.getClass(), writer::close));
+        assertEquals(1, closes.get());
+        if (closeFailure == null || closeFailure == failure) {
+            assertEquals(0, failure.getSuppressed().length);
+        } else {
+            assertArrayEquals(new Throwable[] {closeFailure}, failure.getSuppressed());
+        }
+    }
 
     @SuppressWarnings("resource")
     private static void checkXmlContent(final String xml, final String encodingName, final String defaultEncodingName)

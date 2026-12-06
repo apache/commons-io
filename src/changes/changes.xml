@@ -124,6 +124,10 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Replace test TempDirectory helper with JUnit @TempDir (#946).</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Replace TempFile test helper with JUnit @TempDir (#947).</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">IOUtils.closeQuietlySuppress() now suppresses closing errors and avoids self-suppression, preserving the original throwable.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve flush failures in ThresholdingOutputStream.close() while still attempting to close the underlying stream.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Close the underlying writer when decoding or writing buffered content fails in WriterOutputStream.close().</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Close remaining readers after a reader fails to close in SequenceReader.close(), preserving the first failure.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Close the underlying resource when writing the buffered XML declaration fails in XmlStreamWriter.close().</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add IOConsumer.accept(IOConsumer, T) (#846).</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add UnsynchronizedBufferedReader.unwrap() (#850).</action>

@@ -17,21 +17,30 @@
 package org.apache.commons.io.output;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.io.StringWriter;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardOpenOption;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import org.apache.commons.io.Charsets;
 import org.apache.commons.io.charset.CharsetDecoders;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.SystemProperties;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests {@link WriterOutputStream}.
@@ -46,6 +55,87 @@ class WriterOutputStreamTest {
     private static final String LARGE_TEST_STRING = StringUtils.repeat(TEST_STRING, 100);
 
     private final Random random = new Random();
+
+    static Stream<Arguments> closeFailures() {
+        final IOException same = new IOException("same");
+        return Stream.of(
+                Arguments.of(new IOException("write"), null),
+                Arguments.of(new IOException("write"), new IOException("close")),
+                Arguments.of(new IOException("write"), new AssertionError("close")),
+                Arguments.of(new IllegalStateException("write"), new IOException("close")),
+                Arguments.of(new AssertionError("write"), new IllegalStateException("close")),
+                Arguments.of(same, same));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testCloseDecodingFailure(final boolean failClose) throws IOException {
+        final IOException closeFailure = new IOException("close");
+        final AtomicInteger closes = new AtomicInteger();
+        final StringWriter writer = new StringWriter() {
+            @Override
+            public void close() throws IOException {
+                closes.incrementAndGet();
+                if (failClose) {
+                    throw closeFailure;
+                }
+            }
+        };
+        final WriterOutputStream out = WriterOutputStream.builder().setWriter(writer)
+                .setCharsetDecoder(StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)).get();
+        out.write(0xc3);
+        final IOException failure = assertThrows(IOException.class, out::close);
+        assertEquals(1, closes.get());
+        assertEquals(failClose ? 1 : 0, failure.getSuppressed().length);
+        if (failClose) {
+            assertSame(closeFailure, failure.getSuppressed()[0]);
+        }
+    }
+
+    @Test
+    void testCloseFailureOnly() throws IOException {
+        final IOException failure = new IOException("close");
+        final AtomicInteger closes = new AtomicInteger();
+        final StringWriter writer = new StringWriter() {
+            @Override
+            public void close() throws IOException {
+                closes.incrementAndGet();
+                throw failure;
+            }
+        };
+        final WriterOutputStream out = WriterOutputStream.builder().setWriter(writer).setCharset(StandardCharsets.UTF_8).get();
+        out.write("abc".getBytes(StandardCharsets.UTF_8));
+        assertSame(failure, assertThrows(IOException.class, out::close));
+        assertEquals("abc", writer.toString());
+        assertEquals(1, closes.get());
+        assertEquals(0, failure.getSuppressed().length);
+    }
+
+    @ParameterizedTest
+    @MethodSource("closeFailures")
+    void testCloseWritingFailure(final Throwable failure, final Throwable closeFailure) throws IOException {
+        final AtomicInteger closes = new AtomicInteger();
+        final BrokenWriter writer = new BrokenWriter(failure) {
+            @Override
+            public void close() throws IOException {
+                closes.incrementAndGet();
+                if (closeFailure != null) {
+                    new BrokenWriter(closeFailure).close();
+                }
+            }
+        };
+        final WriterOutputStream out = WriterOutputStream.builder().setWriter(writer).setCharset(StandardCharsets.UTF_8)
+                .setWriteImmediately(false).get();
+        out.write("abc".getBytes(StandardCharsets.UTF_8));
+        assertSame(failure, assertThrows(failure.getClass(), out::close));
+        assertEquals(1, closes.get());
+        if (closeFailure == null || closeFailure == failure) {
+            assertEquals(0, failure.getSuppressed().length);
+        } else {
+            assertEquals(1, failure.getSuppressed().length);
+            assertSame(closeFailure, failure.getSuppressed()[0]);
+        }
+    }
 
     @Test
     void testFlush() throws IOException {

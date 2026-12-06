@@ -122,6 +122,10 @@ public class ThresholdingOutputStream extends OutputStream {
 
     /**
      * Closes this output stream and releases any system resources associated with this stream.
+     * <p>
+     * Attempts to close the underlying stream even if flushing fails. The first failure is propagated, with any distinct closing failure suppressed.
+     * A failure may leave incomplete or corrupted output, including when closing the underlying stream retries buffered writes.
+     * </p>
      *
      * @throws IOException Thrown if an error occurs.
      */
@@ -129,9 +133,19 @@ public class ThresholdingOutputStream extends OutputStream {
     public void close() throws IOException {
         try {
             flush();
-        } catch (final IOException ignored) {
-            // ignore
+        } catch (final IOException | RuntimeException | Error failure) {
+            IOUtils.closeQuietlySuppress(this::closeStream, failure);
+            throw failure;
         }
+        closeStream();
+    }
+
+    /**
+     * Closes the underlying stream through the subclass stream accessor.
+     *
+     * @throws IOException if obtaining or closing the stream fails.
+     */
+    private void closeStream() throws IOException {
         // TODO for 4.0: Replace with getOutputStream()
         getStream().close();
     }

@@ -38,6 +38,7 @@ import org.apache.commons.io.function.Uncheck;
  */
 public class SequenceReader extends Reader {
 
+    private boolean closed;
     private Reader reader;
     private final Iterator<? extends Reader> readers;
 
@@ -60,16 +61,37 @@ public class SequenceReader extends Reader {
         this(Arrays.asList(readers));
     }
 
-    /*
-     * (non-Javadoc)
+    /**
+     * Closes the current reader and all remaining readers, even if closing a reader fails.
+     * <p>
+     * The first failure is propagated, with subsequent failures suppressed in encounter order unless they are the same instance as the first failure.
+     * A failure traversing the reader iterator may prevent closing some readers. This sequence is exhausted after this method is called, including when
+     * it throws, and subsequent calls do nothing.
+     * </p>
      *
-     * @see Reader#close()
+     * @throws IOException if closing a reader fails.
      */
     @Override
     public void close() throws IOException {
-        do { // NOPMD
-             // empty
-        } while (nextReader() != null);
+        if (closed) {
+            return;
+        }
+        closed = true;
+        final Reader current = reader;
+        reader = null;
+        try {
+            IOUtils.close(current);
+            while (readers.hasNext()) {
+                IOUtils.close(readers.next());
+            }
+        } catch (final IOException | RuntimeException | Error failure) {
+            IOUtils.closeQuietlySuppress(() -> {
+                while (readers.hasNext()) {
+                    IOUtils.closeQuietlySuppress(readers.next(), failure);
+                }
+            }, failure);
+            throw failure;
+        }
     }
 
     /**

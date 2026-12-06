@@ -197,16 +197,25 @@ public class XmlStreamWriter extends Writer {
     }
 
     /**
-     * Closes the underlying writer.
+     * Writes any buffered XML declaration and closes the underlying writer.
+     * <p>
+     * Attempts to close the writer even if writing fails, or the underlying output stream if the writer could not be initialized.
+     * The first failure is propagated, with any distinct closing failure suppressed. A failure may leave incomplete or corrupted output.
+     * </p>
      *
-     * @throws IOException Thrown if an error occurs closing the underlying writer.
+     * @throws IOException if writing buffered content or closing the underlying writer fails.
      */
     @Override
     public void close() throws IOException {
-        if (writer == null) {
-            charset = defaultCharset;
-            writer = new OutputStreamWriter(out, charset);
-            writer.write(prologWriter.toString());
+        try {
+            if (writer == null) {
+                charset = defaultCharset;
+                writer = new OutputStreamWriter(out, charset);
+                writer.write(prologWriter.toString());
+            }
+        } catch (final IOException | RuntimeException | Error failure) {
+            IOUtils.closeQuietlySuppress(writer != null ? writer : out, failure);
+            throw failure;
         }
         writer.close();
     }
