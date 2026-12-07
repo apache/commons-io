@@ -22,6 +22,8 @@ import static org.apache.commons.io.IOUtils.EOF;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.nio.CharBuffer;
+import java.nio.ReadOnlyBufferException;
 
 import org.apache.commons.io.IOUtils;
 
@@ -96,6 +98,20 @@ public class BoundedReader extends ProxyReader {
      * Reads into an array.
      *
      * @param cbuf The buffer to fill.
+     * @return The number of chars read.
+     * @throws NullPointerException if the buffer is {@code null}.
+     * @throws IOException If an I/O error occurs while calling the underlying reader's read method.
+     * @see Reader#read(char[])
+     */
+    @Override
+    public int read(final char[] cbuf) throws IOException {
+        return read(cbuf, 0, cbuf.length);
+    }
+
+    /**
+     * Reads into an array.
+     *
+     * @param cbuf The buffer to fill.
      * @param off  The offset.
      * @param len  The number of chars to read.
      * @return The number of chars read.
@@ -116,6 +132,29 @@ public class BoundedReader extends ProxyReader {
             cbuf[off + i] = (char) c;
         }
         return len;
+    }
+
+    /**
+     * Reads into a character buffer.
+     *
+     * @param target The buffer to fill.
+     * @return The number of chars read.
+     * @throws NullPointerException if the buffer is {@code null}.
+     * @throws ReadOnlyBufferException if the buffer is read-only.
+     * @throws IOException If an I/O error occurs while calling the underlying reader's read method.
+     * @see Reader#read(CharBuffer)
+     */
+    @Override
+    public int read(final CharBuffer target) throws IOException {
+        if (target.isReadOnly()) {
+            throw new ReadOnlyBufferException();
+        }
+        final char[] cbuf = new char[target.remaining()];
+        final int n = read(cbuf, 0, cbuf.length);
+        if (n > 0) {
+            target.put(cbuf, 0, n);
+        }
+        return n;
     }
 
     /**

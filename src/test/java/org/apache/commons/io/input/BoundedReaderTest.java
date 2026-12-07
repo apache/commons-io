@@ -18,7 +18,9 @@
  */
 package org.apache.commons.io.input;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,6 +31,9 @@ import java.io.IOException;
 import java.io.LineNumberReader;
 import java.io.Reader;
 import java.io.StringReader;
+import java.io.StringWriter;
+import java.nio.CharBuffer;
+import java.nio.ReadOnlyBufferException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,6 +42,7 @@ import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.apache.commons.io.FileUtils;
+import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -76,6 +82,15 @@ class BoundedReaderTest {
             }
         }
         assertTrue(closed.get());
+    }
+
+    @Test
+    void testCopyStopsAtBound() throws IOException {
+        final StringWriter writer = new StringWriter();
+        try (BoundedReader mr = new BoundedReader(bufReader1, 3)) {
+            assertEquals(3, IOUtils.copy(mr, writer));
+        }
+        assertEquals("012", writer.toString());
     }
 
     private void testLineNumberReader(final Reader source) throws IOException {
@@ -232,6 +247,17 @@ class BoundedReaderTest {
     }
 
     @Test
+    void testReadArray() throws IOException {
+        try (BoundedReader mr = new BoundedReader(bufReader1, 3)) {
+            final char[] cbuf = new char[4];
+            Arrays.fill(cbuf, 'X');
+            assertEquals(3, mr.read(cbuf));
+            assertArrayEquals("012X".toCharArray(), cbuf);
+            assertEquals(-1, mr.read(cbuf));
+        }
+    }
+
+    @Test
     void testReadBytesEOF() {
         assertTimeout(TIMEOUT, () -> {
             final BoundedReader mr = new BoundedReader(bufReader1, 3);
@@ -240,6 +266,25 @@ class BoundedReaderTest {
                 br.readLine();
             }
         });
+    }
+
+    @Test
+    void testReadCharBuffer() throws IOException {
+        try (BoundedReader mr = new BoundedReader(bufReader1, 3)) {
+            final CharBuffer target = CharBuffer.allocate(4);
+            assertEquals(3, mr.read(target));
+            target.flip();
+            assertEquals("012", target.toString());
+            assertEquals(-1, mr.read(CharBuffer.allocate(4)));
+        }
+    }
+
+    @Test
+    void testReadCharBufferReadOnly() throws IOException {
+        try (BoundedReader mr = new BoundedReader(bufReader1, 3)) {
+            assertThrows(ReadOnlyBufferException.class, () -> mr.read(CharBuffer.allocate(4).asReadOnlyBuffer()));
+            assertEquals('0', mr.read());
+        }
     }
 
     @Test
