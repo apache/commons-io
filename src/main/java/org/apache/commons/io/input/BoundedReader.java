@@ -22,6 +22,8 @@ import static org.apache.commons.io.IOUtils.EOF;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.nio.CharBuffer;
+import java.nio.ReadOnlyBufferException;
 
 import org.apache.commons.io.IOUtils;
 
@@ -93,12 +95,29 @@ public class BoundedReader extends ProxyReader {
     }
 
     /**
+     * Reads characters into an array.
+     *
+     * @param cbuf The buffer to fill.
+     * @return The number of characters read, 0 if the buffer is empty, or -1 if the overall limit, the read-ahead limit, or the end of the underlying reader
+     *         has been reached.
+     * @throws NullPointerException if the buffer is {@code null}.
+     * @throws IOException If an I/O error occurs while calling the underlying reader's read method.
+     * @since 2.23.0
+     * @see Reader#read(char[])
+     */
+    @Override
+    public int read(final char[] cbuf) throws IOException {
+        return read(cbuf, 0, cbuf.length);
+    }
+
+    /**
      * Reads into an array.
      *
      * @param cbuf The buffer to fill.
      * @param off  The offset.
      * @param len  The number of chars to read.
-     * @return The number of chars read.
+     * @return The number of characters read, 0 if {@code len} is 0, or -1 if the overall limit, the read-ahead limit, or the end of the underlying reader
+     *         has been reached.
      * @throws NullPointerException if the buffer is {@code null}.
      * @throws IndexOutOfBoundsException if {@code off} or {@code len} are negative, or if {@code off + len} is greater than {@code cbuf.length}.
      * @throws IOException If an I/O error occurs while calling the underlying reader's read method.
@@ -116,6 +135,40 @@ public class BoundedReader extends ProxyReader {
             cbuf[off + i] = (char) c;
         }
         return len;
+    }
+
+    /**
+     * Reads characters into a character buffer.
+     *
+     * <p>
+     * The buffer's position advances by the number of characters read. Its limit and mark are unchanged. Read-only buffers are rejected before any characters
+     * are read from the underlying reader.
+     * </p>
+     *
+     * @param target The buffer to fill.
+     * @return The number of characters read, 0 if the buffer has no remaining space, or -1 if the overall limit, the read-ahead limit, or the end of the
+     *         underlying reader has been reached.
+     * @throws NullPointerException if the buffer is {@code null}.
+     * @throws ReadOnlyBufferException if the buffer is read-only.
+     * @throws IOException If an I/O error occurs while calling the underlying reader's read method.
+     * @since 2.23.0
+     * @see Reader#read(CharBuffer)
+     */
+    @Override
+    public int read(final CharBuffer target) throws IOException {
+        if (target.isReadOnly()) {
+            throw new ReadOnlyBufferException();
+        }
+        int count = 0;
+        while (target.hasRemaining()) {
+            final int c = read();
+            if (c == EOF) {
+                return count == 0 ? EOF : count;
+            }
+            target.put((char) c);
+            count++;
+        }
+        return count;
     }
 
     /**
