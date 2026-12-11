@@ -31,9 +31,12 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
@@ -41,8 +44,10 @@ import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.test.CustomIOException;
 import org.apache.commons.lang3.mutable.MutableInt;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -748,6 +753,98 @@ class BoundedInputStreamTest {
             compare("limit < length", hello, IOUtils.toByteArray(bounded));
             // should be invariant
             assertTrue(bounded.markSupported());
+        }
+    }
+
+    @Test
+    void testSkipAfterReset() throws IOException {
+        try (BoundedInputStream input = BoundedInputStream.builder().setByteArray(new byte[] {1, 2, 3, 4}).setMaxCount(2).get()) {
+            input.mark(4);
+            assertEquals(2, input.skip(Long.MAX_VALUE));
+            assertEquals(0, input.skip(1));
+            input.reset();
+            assertEquals(0, input.getCount());
+            assertEquals(1, input.skip(1));
+            assertEquals(2, input.read());
+            assertEquals(0, input.skip(1));
+            assertEquals(2, input.getCount());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "0, 0, 1, 0",
+        "5, 5, 1, 0",
+        "6, 5, 1, 0",
+        "10, 5, 9223372036854775807, 0",
+        "9223372036854775807, 0, 1, 0",
+        "9223372036854775807, 9223372036854775807, 1, 0",
+        "9223372036854775806, 9223372036854775807, 9223372036854775807, 1",
+        "0, 2, 1, 1",
+        "0, 2, 9223372036854775807, 2",
+        "10, -1, 5, 5",
+        "10, -1, -1, -1",
+        "1, 5, -1, -1"
+    })
+    void testSkipCountBounds(final long count, final long maxCount, final long request, final long expected, @TempDir final Path directory)
+            throws IOException {
+        final Path path = Files.write(directory.resolve("skip.bin"), new byte[16]);
+        try (FileInputStream file = new FileInputStream(path.toFile());
+             BoundedInputStream input = BoundedInputStream.builder().setInputStream(file).setCount(count).setMaxCount(maxCount).get()) {
+            file.getChannel().position(10);
+            assertEquals(expected, input.skip(request));
+            assertEquals(10 + expected, file.getChannel().position());
+            assertEquals(count + expected, input.getCount());
+            if (maxCount >= 0 && input.getCount() >= maxCount) {
+                assertEquals(0, input.skip(1));
+                assertEquals(10 + expected, file.getChannel().position());
+                assertEquals(count + expected, input.getCount());
+                assertEquals(0, input.getRemaining());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 0", "5, 5", "6, 5", "9223372036854775807, 0", "9223372036854775807, 9223372036854775807"})
+    void testSkipDoesNotDelegateAtLimit(final long count, final long maxCount) throws IOException {
+        try (InputStream source = new InputStream() {
+            @Override
+            public int read() {
+                throw new AssertionError("Read should not be delegated");
+            }
+
+            @Override
+            public long skip(final long n) {
+                throw new AssertionError("Skip should not be delegated");
+            }
+        }; BoundedInputStream input = BoundedInputStream.builder().setInputStream(source).setCount(count).setMaxCount(maxCount).get()) {
+            assertEquals(0, input.skip(Long.MIN_VALUE));
+            assertEquals(0, input.skip(-1));
+            assertEquals(0, input.skip(0));
+            assertEquals(0, input.skip(1));
+            assertEquals(0, input.skip(Long.MAX_VALUE));
+            assertEquals(count, input.getCount());
+            assertEquals(0, input.getRemaining());
+        }
+    }
+
+    @Test
+    void testSkipPropagatesIOException() throws IOException {
+        final IOException exception = new IOException("Skip failed");
+        try (InputStream source = new InputStream() {
+            @Override
+            public int read() {
+                return EOF;
+            }
+
+            @Override
+            public long skip(final long n) throws IOException {
+                throw exception;
+            }
+        }; BoundedInputStream input = BoundedInputStream.builder().setInputStream(source).setMaxCount(1).get()) {
+            assertSame(exception, assertThrows(IOException.class, () -> input.skip(1)));
+            assertEquals(0, input.getCount());
+            assertEquals(1, input.getRemaining());
         }
     }
 }

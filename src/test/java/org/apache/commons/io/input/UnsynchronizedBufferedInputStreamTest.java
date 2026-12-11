@@ -18,6 +18,7 @@
 package org.apache.commons.io.input;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -36,6 +37,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Tests {@link UnsynchronizedBufferedInputStream}.
@@ -103,6 +106,69 @@ class UnsynchronizedBufferedInputStreamTest {
         assertTrue(available != 0);
 
         assertThrows(IOException.class, () -> bis.available(), "Expected test to throw IOE.");
+    }
+
+    @Test
+    void testAvailableAfterMarkReset() throws IOException {
+        try (NullInputStream source = new NullInputStream((long) Integer.MAX_VALUE + 2);
+             UnsynchronizedBufferedInputStream input = builder().setInputStream(source).setBufferSize(2).get()) {
+            input.mark(4);
+            assertEquals(3, input.read(new byte[3]));
+            assertEquals(Integer.MAX_VALUE - 1, input.available());
+            input.reset();
+            assertEquals(Integer.MAX_VALUE, input.available());
+            assertEquals(4, input.skip(4));
+            assertEquals(Integer.MAX_VALUE - 2, input.available());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "0, 2, 0, 0",
+        "1, 2, 1, 0",
+        "3, 2, 1, 2",
+        "3, 4, 1, 2",
+        "2147483646, 2, 1, 2147483645",
+        "2147483647, 2, 1, 2147483646",
+        "2147483648, 2, 1, 2147483647",
+        "2147483649, 2, 1, 2147483647",
+        "2147483648, 16, 1, 2147483647",
+        "2147483664, 16, 1, 2147483647",
+        "9223372036854775807, 2, 1, 2147483647"
+    })
+    void testAvailableBounds(final long size, final int bufferSize, final int reads, final int expected) throws IOException {
+        try (NullInputStream source = new NullInputStream(size);
+             UnsynchronizedBufferedInputStream input = builder().setInputStream(source).setBufferSize(bufferSize).get()) {
+            for (int i = 0; i < reads; i++) {
+                assertEquals(0, input.read());
+            }
+            final long position = source.getPosition();
+            assertEquals(expected, input.available());
+            assertEquals(expected, input.available());
+            assertEquals(position, source.getPosition());
+            input.close();
+            assertThrows(IOException.class, input::available);
+        }
+    }
+
+    @Test
+    void testAvailablePropagatesIOException() throws IOException {
+        final IOException exception = new IOException("Available failed");
+        try (InputStream source = new InputStream() {
+            @Override
+            public int available() throws IOException {
+                throw exception;
+            }
+
+            @Override
+            public int read() {
+                return 7;
+            }
+        }; UnsynchronizedBufferedInputStream input = builder().setInputStream(source).setBufferSize(2).get()) {
+            assertEquals(7, input.read());
+            assertSame(exception, assertThrows(IOException.class, input::available));
+            assertEquals(7, input.read());
+        }
     }
 
     /**

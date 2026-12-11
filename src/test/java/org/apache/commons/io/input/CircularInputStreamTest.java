@@ -27,6 +27,8 @@ import java.util.Arrays;
 
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Tests {@link CircularInputStream}.
@@ -47,6 +49,21 @@ class CircularInputStreamTest {
         return new CircularInputStream(repeatContent, targetByteCount);
     }
 
+    @Test
+    void testAvailableAfterBulkRead() throws IOException {
+        try (InputStream in = createInputStream(new byte[] {1, 2}, 3)) {
+            final byte[] bytes = new byte[2];
+            assertEquals(3, in.available());
+            assertEquals(2, in.read(bytes));
+            assertArrayEquals(new byte[] {1, 2}, bytes);
+            assertEquals(1, in.available());
+            assertEquals(1, in.read(bytes));
+            assertEquals(0, in.available());
+            assertEquals(IOUtils.EOF, in.read());
+            assertEquals(0, in.available());
+        }
+    }
+
     @SuppressWarnings("resource")
     @Test
     void testAvailableAfterClose() throws Exception {
@@ -64,9 +81,48 @@ class CircularInputStreamTest {
     @Test
     void testAvailableAfterOpen() throws Exception {
         try (InputStream in = createInputStream(new byte[] { 1, 2 }, 1)) {
-            assertTrue(in.available() > 0);
+            assertEquals(1, in.available());
             assertEquals(1, in.read());
-            assertTrue(in.available() > 0);
+            assertEquals(0, in.available());
+        }
+    }
+
+    @Test
+    void testAvailableAfterSkip() throws IOException {
+        try (InputStream in = createInputStream(new byte[] {1, 2}, 5)) {
+            assertEquals(2, in.skip(2));
+            assertEquals(3, in.available());
+            assertEquals(1, in.read());
+            assertEquals(2, in.available());
+            assertEquals(2, in.skip(Long.MAX_VALUE));
+            assertEquals(0, in.available());
+            assertEquals(0, in.skip(1));
+            assertEquals(IOUtils.EOF, in.read());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "-9223372036854775808, 2147483647, 2147483647",
+        "-2, 2147483647, 2147483647",
+        "-1, 2147483647, 2147483647",
+        "0, 0, 0",
+        "1, 1, 0",
+        "2, 2, 1",
+        "2147483647, 2147483647, 2147483646",
+        "2147483648, 2147483647, 2147483647",
+        "2147483649, 2147483647, 2147483647",
+        "9223372036854775807, 2147483647, 2147483647"
+    })
+    void testAvailableBounds(final long target, final int beforeRead, final int afterRead) throws IOException {
+        try (InputStream in = createInputStream(new byte[] {1}, target)) {
+            assertEquals(beforeRead, in.available());
+            assertEquals(beforeRead, in.available());
+            assertEquals(target == 0 ? IOUtils.EOF : 1, in.read());
+            assertEquals(afterRead, in.available());
+            in.close();
+            assertEquals(0, in.available());
+            assertEquals(IOUtils.EOF, in.read());
         }
     }
 

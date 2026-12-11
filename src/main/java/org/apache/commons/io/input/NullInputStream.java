@@ -100,7 +100,8 @@ public class NullInputStream extends AbstractInputStream {
     /**
      * Constructs an {@link InputStream} that emulates a specified size which supports marking and does not throw EOFException.
      *
-     * @param size The size of the input stream to emulate.
+     * @param size The non-negative size of the input stream to emulate.
+     * @throws IllegalArgumentException If {@code size} is negative.
      */
     public NullInputStream(final long size) {
         this(size, true, false);
@@ -109,11 +110,15 @@ public class NullInputStream extends AbstractInputStream {
     /**
      * Constructs an {@link InputStream} that emulates a specified size with option settings.
      *
-     * @param size              The size of the input stream to emulate.
+     * @param size              The non-negative size of the input stream to emulate.
      * @param markSupported     Whether this instance will support the {@code mark()} functionality.
      * @param throwEofException Whether this implementation will throw an {@link EOFException} or return -1 when the end of file is reached.
+     * @throws IllegalArgumentException If {@code size} is negative.
      */
     public NullInputStream(final long size, final boolean markSupported, final boolean throwEofException) {
+        if (size < 0) {
+            throw new IllegalArgumentException("size must not be negative: " + size);
+        }
         this.size = size;
         this.markSupported = markSupported;
         this.throwEofException = throwEofException;
@@ -308,12 +313,8 @@ public class NullInputStream extends AbstractInputStream {
         if (position == size) {
             return handleEof();
         }
-        position += length;
-        int returnLength = length;
-        if (position > size) {
-            returnLength = length - (int) (position - size);
-            position = size;
-        }
+        final int returnLength = (int) Math.min(length, size - position);
+        position += returnLength;
         processBytes(bytes, offset, returnLength);
         return returnLength;
     }
@@ -333,7 +334,7 @@ public class NullInputStream extends AbstractInputStream {
             if (mark < 0) {
                 throw new IOException("No position has been marked");
             }
-            if (position > mark + readLimit) {
+            if (position - mark > readLimit) {
                 throw new IOException("Marked position [" + mark + "] is no longer valid - passed the read limit [" + readLimit + "]");
             }
             position = mark;
@@ -344,13 +345,21 @@ public class NullInputStream extends AbstractInputStream {
     /**
      * Skips a specified number of bytes.
      *
+     * <p>
+     * Non-positive requests return {@code 0} without changing the position, including at EOF or after closing the stream.
+     * </p>
+     *
      * @param numberOfBytes The number of bytes to skip.
-     * @return The number of bytes skipped or {@code -1} if the end of file has been reached and {@code throwEofException} is set to {@code false}.
-     * @throws EOFException Thrown if the end of file is reached and {@code throwEofException} is set to {@code true}.
+     * @return The number of bytes skipped, {@code 0} for a non-positive request, or {@code -1} for a positive request at EOF or after closing when
+     *         {@code throwEofException} is {@code false}.
+     * @throws EOFException If a positive request is made at EOF or after closing and {@code throwEofException} is {@code true}.
      * @throws IOException  if trying to read past the end of file.
      */
     @Override
     public long skip(final long numberOfBytes) throws IOException {
+        if (numberOfBytes <= 0) {
+            return 0;
+        }
         if (isClosed()) {
             checkThrowEof("skip(long)");
             return EOF;
@@ -358,12 +367,8 @@ public class NullInputStream extends AbstractInputStream {
         if (position == size) {
             return handleEof();
         }
-        position += numberOfBytes;
-        long returnLength = numberOfBytes;
-        if (position > size) {
-            returnLength = numberOfBytes - (position - size);
-            position = size;
-        }
+        final long returnLength = Math.min(numberOfBytes, size - position);
+        position += returnLength;
         return returnLength;
     }
 

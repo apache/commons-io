@@ -162,11 +162,14 @@ public final class UnsynchronizedBufferedInputStream extends UnsynchronizedFilte
     }
 
     /**
-     * Returns the number of bytes that are available before this stream will block. This method returns the number of bytes available in the buffer plus those
-     * available in the source stream.
+     * Gets the number of bytes that are available before this stream will block.
+     *
+     * <p>
+     * This method returns the number of bytes available in the buffer plus those available in the source stream, capped at {@link Integer#MAX_VALUE}.
+     * </p>
      *
      * @return The number of bytes available before blocking.
-     * @throws IOException Thrown if this stream is closed.
+     * @throws IOException Thrown if this stream is closed or the source throws an I/O error.
      */
     @Override
     public int available() throws IOException {
@@ -174,7 +177,7 @@ public final class UnsynchronizedBufferedInputStream extends UnsynchronizedFilte
         if (buffer == null || localIn == null) {
             throw new IOException("Stream is closed");
         }
-        return count - pos + localIn.available();
+        return (int) Math.min(Integer.MAX_VALUE, (long) count - pos + localIn.available());
     }
 
     /**
