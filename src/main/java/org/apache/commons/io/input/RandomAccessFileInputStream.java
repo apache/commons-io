@@ -182,7 +182,11 @@ public class RandomAccessFileInputStream extends AbstractInputStream {
      * @throws IOException If an I/O error occurs.
      */
     public long availableLong() throws IOException {
-        return isClosed() ? 0 : randomAccessFile.length() - randomAccessFile.getFilePointer();
+        if (isClosed()) {
+            return 0;
+        }
+        final long result = randomAccessFile.length() - randomAccessFile.getFilePointer();
+        return result > 0 ? result : 0;
     }
 
     @Override

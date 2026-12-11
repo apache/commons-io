@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests {@link RandomAccessFileInputStream}.
@@ -62,6 +63,7 @@ class RandomAccessFileInputStreamTest {
                 .get()) {
             inputStream.close();
             assertEquals(0, inputStream.available());
+            assertEquals(0L, inputStream.availableLong());
         }
     }
 
@@ -72,6 +74,20 @@ class RandomAccessFileInputStreamTest {
                 .setCloseOnClose(true)
                 .get()) {
             assertEquals(DATA_FILE_LEN, inputStream.available());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, 1, 2147483649L})
+    void testAvailableBeyondEndOfFile(final long offset) throws IOException {
+        try (RandomAccessFile file = createRandomAccessFile();
+                RandomAccessFileInputStream inputStream = RandomAccessFileInputStream.builder()
+                        .setRandomAccessFile(file)
+                        .get()) {
+            file.seek(file.length() + offset);
+
+            assertEquals(0, inputStream.available());
+            assertEquals(0L, inputStream.availableLong());
         }
     }
 
