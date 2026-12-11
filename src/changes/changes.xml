@@ -129,6 +129,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Close remaining readers after a reader fails to close in SequenceReader.close(), preserving the first failure.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Close the underlying resource when writing the buffered XML declaration fails in XmlStreamWriter.close().</action>
       <action type="fix" dev="ggregory" due-to="Kartik Gupta, Gary Gregory">Fix BoundedReader bulk reads bypassing the character limit (#951).</action>
+      <action type="fix" dev="ggregory" due-to="BUE, Gary Gregory" issue="IO-896">RandomAccessFileInputStream availability methods now return zero when the file pointer is beyond EOF (#954).</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add IOConsumer.accept(IOConsumer, T) (#846).</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add UnsynchronizedBufferedReader.unwrap() (#850).</action>

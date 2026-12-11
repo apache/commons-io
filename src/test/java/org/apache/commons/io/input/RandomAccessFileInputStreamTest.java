@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -39,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests {@link RandomAccessFileInputStream}.
@@ -53,15 +55,71 @@ class RandomAccessFileInputStreamTest {
         return RandomAccessFileMode.READ_ONLY.create(DATA_FILE_NAME);
     }
 
-    @SuppressWarnings("resource")
-    @Test
-    void testAvailableAfterClose() throws IOException {
-        try (RandomAccessFileInputStream inputStream = RandomAccessFileInputStream.builder()
-                .setRandomAccessFile(createRandomAccessFile())
-                .setCloseOnClose(true)
-                .get()) {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testAvailableAfterClose(final boolean closeOnClose) throws IOException {
+        try (RandomAccessFile file = createRandomAccessFile();
+             RandomAccessFileInputStream inputStream = RandomAccessFileInputStream.builder()
+                     .setRandomAccessFile(file)
+                     .setCloseOnClose(closeOnClose)
+                     .get()) {
             inputStream.close();
             assertEquals(0, inputStream.available());
+            assertEquals(0, inputStream.availableLong());
+            if (closeOnClose) {
+                assertThrows(IOException.class, file::length);
+            } else {
+                assertEquals(DATA_FILE_LEN, file.length());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, 1, 2147483649L})
+    void testAvailableAfterCopyBeyondEndOfFile(final long offset) throws IOException {
+        try (RandomAccessFile file = createRandomAccessFile();
+             RandomAccessFileInputStream inputStream = RandomAccessFileInputStream.builder().setRandomAccessFile(file).get();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            final long position = file.length() + offset;
+            assertEquals(0, inputStream.copy(position, 1, outputStream));
+            assertEquals(0, outputStream.size());
+            assertEquals(0, inputStream.availableLong());
+            assertEquals(0, inputStream.available());
+            assertEquals(position, file.getFilePointer());
+            assertEquals(DATA_FILE_LEN, file.length());
+            assertEquals(-1, inputStream.read());
+        }
+    }
+
+    @Test
+    void testAvailableAfterFileClose() throws IOException {
+        try (RandomAccessFile file = createRandomAccessFile();
+             RandomAccessFileInputStream inputStream = RandomAccessFileInputStream.builder().setRandomAccessFile(file).get()) {
+            file.close();
+            assertFalse(inputStream.isClosed());
+            assertThrows(IOException.class, inputStream::availableLong);
+            assertThrows(IOException.class, inputStream::available);
+        }
+    }
+
+    @Test
+    void testAvailableAfterFileLengthChange(@TempDir final Path tempDir) throws IOException {
+        final Path path = tempDir.resolve("available.bin");
+        try (RandomAccessFile writer = RandomAccessFileMode.READ_WRITE.create(path.toFile());
+             RandomAccessFile file = RandomAccessFileMode.READ_ONLY.create(path.toFile());
+             RandomAccessFileInputStream inputStream = RandomAccessFileInputStream.builder().setRandomAccessFile(file).get()) {
+            writer.setLength(5);
+            file.seek(3);
+            assertEquals(2, inputStream.availableLong());
+            assertEquals(2, inputStream.available());
+            writer.setLength(2);
+            assertEquals(0, inputStream.availableLong());
+            assertEquals(0, inputStream.available());
+            assertEquals(3, file.getFilePointer());
+            writer.setLength(5);
+            assertEquals(2, inputStream.availableLong());
+            assertEquals(2, inputStream.available());
+            assertEquals(3, file.getFilePointer());
         }
     }
 
@@ -76,12 +134,118 @@ class RandomAccessFileInputStreamTest {
     }
 
     @Test
+    void testAvailableAfterSeekFromBeyondEndOfFile() throws IOException {
+        try (RandomAccessFile file = createRandomAccessFile();
+             RandomAccessFileInputStream inputStream = RandomAccessFileInputStream.builder().setRandomAccessFile(file).get()) {
+            file.seek(DATA_FILE_LEN + 1);
+            assertEquals(0, inputStream.availableLong());
+            assertEquals(0, inputStream.available());
+            file.seek(0);
+            assertEquals(DATA_FILE_LEN, inputStream.availableLong());
+            assertEquals(DATA_FILE_LEN, inputStream.available());
+            assertEquals('A', inputStream.read());
+            assertEquals(DATA_FILE_LEN - 1, inputStream.availableLong());
+            assertEquals(DATA_FILE_LEN - 1, inputStream.available());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "0, 0, 0",
+        "0, 1, 0",
+        "0, 2147483647, 0",
+        "0, 2147483648, 0",
+        "0, 2147483649, 0",
+        "1, 0, 1",
+        "1, 1, 0",
+        "1, 2, 0",
+        "1430, 0, 1430",
+        "1430, 1, 1429",
+        "1430, 1429, 1",
+        "1430, 1430, 0",
+        "1430, 1431, 0"
+    })
+    void testAvailableAtFilePositions(final long length, final long position, final long expected, @TempDir final Path tempDir) throws IOException {
+        try (RandomAccessFile file = RandomAccessFileMode.READ_WRITE.create(tempDir.resolve("available.bin").toFile());
+             RandomAccessFileInputStream inputStream = RandomAccessFileInputStream.builder().setRandomAccessFile(file).get()) {
+            file.setLength(length);
+            file.seek(position);
+            assertEquals(expected, inputStream.availableLong());
+            assertEquals(expected, inputStream.available());
+            assertEquals(position, file.getFilePointer());
+            assertEquals(length, file.length());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testAvailableIOException(final boolean failLength) throws IOException {
+        final IOException exception = new IOException("File metadata unavailable");
+        try (RandomAccessFile file = new RandomAccessFile(DATA_FILE_NAME, "r") {
+            @Override
+            public long getFilePointer() throws IOException {
+                if (!failLength) {
+                    throw exception;
+                }
+                return super.getFilePointer();
+            }
+
+            @Override
+            public long length() throws IOException {
+                if (failLength) {
+                    throw exception;
+                }
+                return super.length();
+            }
+        }; RandomAccessFileInputStream inputStream = RandomAccessFileInputStream.builder().setRandomAccessFile(file).get()) {
+            assertSame(exception, assertThrows(IOException.class, inputStream::availableLong));
+            assertSame(exception, assertThrows(IOException.class, inputStream::available));
+            inputStream.close();
+            assertEquals(0, inputStream.availableLong());
+            assertEquals(0, inputStream.available());
+        }
+    }
+
+    @Test
     void testAvailableLong() throws IOException {
         try (RandomAccessFileInputStream inputStream = RandomAccessFileInputStream.builder()
                 .setRandomAccessFile(createRandomAccessFile())
                 .setCloseOnClose(true)
                 .get()) {
             assertEquals(DATA_FILE_LEN, inputStream.availableLong());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "2147483646, 0, 2147483646, 2147483646",
+        "2147483647, 0, 2147483647, 2147483647",
+        "2147483648, 0, 2147483648, 2147483647",
+        "2147483649, 1, 2147483648, 2147483647",
+        "2147483649, 2, 2147483647, 2147483647",
+        "0, 9223372036854775807, 0, 0",
+        "1, 9223372036854775807, 0, 0",
+        "9223372036854775807, 0, 9223372036854775807, 2147483647",
+        "9223372036854775807, 1, 9223372036854775806, 2147483647",
+        "9223372036854775807, 9223372036854775806, 1, 1",
+        "9223372036854775807, 9223372036854775807, 0, 0",
+        "9223372036854775806, 9223372036854775807, 0, 0"
+    })
+    void testAvailableLongBounds(final long length, final long position, final long expectedLong, final int expectedInt) throws IOException {
+        // Supply boundary metadata without creating huge files or relying on filesystem-specific seek limits.
+        try (RandomAccessFile file = new RandomAccessFile(DATA_FILE_NAME, "r") {
+            @Override
+            public long getFilePointer() {
+                return position;
+            }
+
+            @Override
+            public long length() {
+                return length;
+            }
+        }; RandomAccessFileInputStream inputStream = RandomAccessFileInputStream.builder().setRandomAccessFile(file).get()) {
+            assertEquals(expectedLong, inputStream.availableLong());
+            assertEquals(expectedInt, inputStream.available());
         }
     }
 
