@@ -17,6 +17,7 @@
 
 package org.apache.commons.io.input;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -27,10 +28,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
@@ -111,6 +117,87 @@ class BufferedFileChannelInputStreamTest extends AbstractInputStreamTest {
         for (final InputStream inputStream : inputStreams) {
             inputStream.close();
             assertThrows(IOException.class, inputStream::read);
+        }
+    }
+
+    @Test
+    void testSkipAfterTruncationPreservesPosition(@TempDir final Path directory) throws IOException {
+        final Path path = Files.write(directory.resolve("truncated.bin"), new byte[] {1, 2, 3, 4, 5, 6});
+        try (FileChannel writer = FileChannel.open(path, StandardOpenOption.WRITE);
+             FileChannel channel = FileChannel.open(path, StandardOpenOption.READ);
+             InputStream input = BufferedFileChannelInputStream.builder().setFileChannel(channel).setBufferSize(4).get()) {
+            assertEquals(1, input.read());
+            assertEquals(4, channel.position());
+            writer.truncate(1);
+            // The three bytes already buffered can still be skipped, but the channel must not move backward.
+            assertEquals(3, input.skip(Long.MAX_VALUE));
+            assertEquals(4, channel.position());
+            assertEquals(0, input.skip(1));
+            assertEquals(0, input.available());
+            writer.position(4);
+            writer.write(ByteBuffer.wrap(new byte[] {11, 12}));
+            assertEquals(11, input.read());
+            assertEquals(12, input.read());
+            assertEquals(-1, input.read());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "0, 0, 1, 0, 0",
+        "0, 1, 1, 0, 1",
+        "3, 0, 1, 1, 1",
+        "3, 1, 1, 1, 2",
+        "3, 1, 9223372036854775807, 2, 3",
+        "3, 3, 9223372036854775807, 0, 3",
+        "3, 4, 1, 0, 4",
+        "3, 4, 9223372036854775807, 0, 4",
+        "3, 2147483649, 1, 0, 2147483649",
+        "3, 4, 0, 0, 4",
+        "3, 4, -1, 0, 4",
+        "3, 4, -9223372036854775808, 0, 4"
+    })
+    void testSkipAtFilePositions(final int size, final long position, final long request, final long expectedSkip, final long expectedPosition,
+            @TempDir final Path directory) throws IOException {
+        final Path path = Files.write(directory.resolve("skip.bin"), new byte[size]);
+        try (FileChannel channel = FileChannel.open(path, StandardOpenOption.READ);
+             InputStream input = BufferedFileChannelInputStream.builder().setFileChannel(channel).setBufferSize(2).get()) {
+            channel.position(position);
+            assertEquals(expectedSkip, input.skip(request));
+            assertEquals(expectedPosition, channel.position());
+            assertEquals(size, channel.size());
+        }
+    }
+
+    @Test
+    void testSkipClosedChannel(@TempDir final Path directory) throws IOException {
+        final Path path = Files.write(directory.resolve("closed.bin"), new byte[] {1});
+        try (InputStream input = BufferedFileChannelInputStream.builder().setPath(path).get()) {
+            input.close();
+            assertThrows(IOException.class, () -> input.skip(1));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "9223372036854775807, 9223372036854775805, 1, 1",
+        "9223372036854775807, 9223372036854775805, 2, 2",
+        "9223372036854775807, 9223372036854775805, 9223372036854775807, 2",
+        "9223372036854775807, 9223372036854775807, 1, 0",
+        "0, 9223372036854775807, 9223372036854775807, 0"
+    })
+    void testSkipLongPositions(final long size, final long position, final long request, final long expectedSkip) throws IOException {
+        // Simulate large positions without requiring a huge file or platform-specific seek support.
+        final FileChannel channel = Mockito.mock(FileChannel.class);
+        Mockito.when(channel.position()).thenReturn(position);
+        Mockito.when(channel.size()).thenReturn(size);
+        try (InputStream input = BufferedFileChannelInputStream.builder().setFileChannel(channel).setBufferSize(2).get()) {
+            assertEquals(expectedSkip, input.skip(request));
+            if (expectedSkip == 0) {
+                Mockito.verify(channel, never()).position(Mockito.anyLong());
+            } else {
+                Mockito.verify(channel).position(position + expectedSkip);
+            }
         }
     }
 }

@@ -329,12 +329,12 @@ public final class BufferedFileChannelInputStream extends AbstractInputStream {
     private long skipFromFileChannel(final long n) throws IOException {
         final long currentFilePosition = fileChannel.position();
         final long size = fileChannel.size();
-        if (n > size - currentFilePosition) {
-            fileChannel.position(size);
-            return size - currentFilePosition;
+        if (currentFilePosition >= size) {
+            return 0;
         }
-        fileChannel.position(currentFilePosition + n);
-        return n;
+        final long skipped = Math.min(n, size - currentFilePosition);
+        fileChannel.position(currentFilePosition + skipped);
+        return skipped;
     }
 
 }
