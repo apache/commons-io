@@ -70,7 +70,7 @@ public class DeletingPathVisitor extends CountingPathVisitor {
     private final LinkOption[] linkOptions;
 
     /**
-     * Constructs a instance that deletes files except for the files and directories explicitly given.
+     * Constructs an instance that deletes files except for the files and directories explicitly given.
      *
      * @param pathCounter How to count visits.
      * @param deleteOption How deletion is handled.
@@ -82,7 +82,7 @@ public class DeletingPathVisitor extends CountingPathVisitor {
     }
 
     /**
-     * Constructs a instance that deletes files except for the files and directories explicitly given.
+     * Constructs an instance that deletes files except for the files and directories explicitly given.
      *
      * @param pathCounter How to count visits.
      * @param linkOptions How symbolic links are handled.
@@ -101,7 +101,7 @@ public class DeletingPathVisitor extends CountingPathVisitor {
     }
 
     /**
-     * Constructs a instance that deletes files except for the files and directories explicitly given.
+     * Constructs an instance that deletes files except for the files and directories explicitly given.
      *
      * @param pathCounter How to count visits.
      * @param skip The files to skip deleting.
