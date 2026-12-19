@@ -2597,12 +2597,17 @@ public class FileUtils {
      * <p>
      * When the destination file is on another file system, do a "copy and delete".
      * </p>
+     * <p>
+     * If the destination file exists, it is replaced only if {@code copyOptions} contains
+     * {@link StandardCopyOption#REPLACE_EXISTING}; otherwise a {@link FileExistsException} is thrown.
+     * </p>
      *
      * @param srcFile The file to be moved.
      * @param destFile The destination file.
      * @param copyOptions Copy options.
      * @throws NullPointerException if any of the given {@link File}s are {@code null}.
-     * @throws FileExistsException if the destination file exists.
+     * @throws FileExistsException if the destination file exists and {@code copyOptions} does not contain
+     *         {@link StandardCopyOption#REPLACE_EXISTING}.
      * @throws FileNotFoundException if the source file does not exist.
      * @throws IllegalArgumentException if {@code srcFile} is a directory.
      * @throws IOException Thrown if an error occurs or setting the last-modified time didn't succeed.
@@ -2611,7 +2616,9 @@ public class FileUtils {
     public static void moveFile(final File srcFile, final File destFile, final CopyOption... copyOptions) throws IOException {
         Objects.requireNonNull(destFile, "destFile");
         checkFileExists(srcFile, "srcFile");
-        requireAbsent(destFile, "destFile");
+        if (!isReplaceExisting(copyOptions)) {
+            requireAbsent(destFile, "destFile");
+        }
         final boolean rename = srcFile.renameTo(destFile);
         if (!rename) {
             // Don't interfere with file date on move, handled by StandardCopyOption.COPY_ATTRIBUTES
@@ -2644,12 +2651,43 @@ public class FileUtils {
      * @since 1.4
      */
     public static void moveFileToDirectory(final File srcFile, final File destDir, final boolean createDestDir) throws IOException {
+        moveFileToDirectory(srcFile, destDir, createDestDir, StandardCopyOption.COPY_ATTRIBUTES);
+    }
+
+    /**
+     * Moves a file into a directory.
+     * <p>
+     * If {@code createDestDir} is true, creates all destination parent directories, including any necessary but non-existent parent directories.
+     * </p>
+     * <p>
+     * If a file with the same name already exists in the destination directory, it is replaced only if {@code copyOptions} contains
+     * {@link StandardCopyOption#REPLACE_EXISTING}; otherwise a {@link FileExistsException} is thrown.
+     * </p>
+     *
+     * @param srcFile The file to be moved.
+     * @param destDir The directory to move the file into.
+     * @param createDestDir if {@code true} create the destination directory. If {@code false} throw an
+     *        IOException if the destination directory does not already exist.
+     * @param copyOptions Copy options, see {@link #moveFile(File, File, CopyOption...)}.
+     * @throws NullPointerException if any of the given {@link File}s are {@code null}.
+     * @throws FileExistsException if the destination file exists and {@code copyOptions} does not contain
+     *         {@link StandardCopyOption#REPLACE_EXISTING}.
+     * @throws FileNotFoundException if the source file does not exist.
+     * @throws IOException Thrown if source or destination is invalid.
+     * @throws IOException Thrown if the directory was not created along with all its parent directories, if enabled.
+     * @throws IOException Thrown if an error occurs or setting the last-modified time didn't succeed.
+     * @throws SecurityException See {@link File#mkdirs()}.
+     * @throws IllegalArgumentException if {@code destDir} exists but is not a directory.
+     * @since 2.23.0
+     */
+    public static void moveFileToDirectory(final File srcFile, final File destDir, final boolean createDestDir, final CopyOption... copyOptions)
+            throws IOException {
         validateMoveParameters(srcFile, destDir);
         if (!destDir.exists() && createDestDir) {
             mkdirs(destDir);
         }
         requireDirectoryExists(destDir, "destDir");
-        moveFile(srcFile, new File(destDir, srcFile.getName()));
+        moveFile(srcFile, new File(destDir, srcFile.getName()), copyOptions);
     }
 
     /**
@@ -2893,6 +2931,10 @@ public class FileUtils {
      */
     public static List<String> readLines(final File file, final String charsetName) throws IOException {
         return readLines(file, Charsets.toCharset(charsetName));
+    }
+
+    private static boolean isReplaceExisting(final CopyOption... copyOptions) {
+        return copyOptions != null && Arrays.asList(copyOptions).contains(StandardCopyOption.REPLACE_EXISTING);
     }
 
     private static void requireAbsent(final File file, final String name) throws FileExistsException {

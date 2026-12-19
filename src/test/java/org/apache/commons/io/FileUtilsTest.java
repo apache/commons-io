@@ -2649,6 +2649,58 @@ class FileUtilsTest extends AbstractTempDirTest {
     }
 
     @Test
+    void testMoveFile_ReplaceExisting() throws Exception {
+        final File src = new File(tempDirFile, "testMoveFileReplaceSrc.txt");
+        final File dest = new File(tempDirFile, "testMoveFileReplaceDest.txt");
+        FileUtils.writeStringToFile(src, "new", StandardCharsets.UTF_8);
+        FileUtils.writeStringToFile(dest, "old", StandardCharsets.UTF_8);
+        // Without REPLACE_EXISTING, the existing destination is kept.
+        assertThrows(FileExistsException.class, () -> FileUtils.moveFile(src, dest, StandardCopyOption.COPY_ATTRIBUTES));
+        assertTrue(src.exists());
+        assertEquals("old", FileUtils.readFileToString(dest, StandardCharsets.UTF_8));
+        // With REPLACE_EXISTING, the destination is replaced.
+        FileUtils.moveFile(src, dest, StandardCopyOption.REPLACE_EXISTING);
+        assertFalse(src.exists(), "Original deleted");
+        assertEquals("new", FileUtils.readFileToString(dest, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void testMoveFile_ReplaceExisting_CopyDelete() throws Exception {
+        final File dest = new File(tempDirFile, "testMoveFileReplaceCopyDeleteDest.txt");
+        FileUtils.writeStringToFile(dest, "old", StandardCharsets.UTF_8);
+        final File realSrc = new File(tempDirFile, "testMoveFileReplaceCopyDeleteSrc.txt");
+        FileUtils.writeStringToFile(realSrc, "new", StandardCharsets.UTF_8);
+        final File src = new File(realSrc.getAbsolutePath()) {
+            private static final long serialVersionUID = 1L;
+
+            // Force renameTo to fail, as if destination is on another file system
+            @Override
+            public boolean renameTo(final File f) {
+                return false;
+            }
+        };
+        FileUtils.moveFile(src, dest, StandardCopyOption.REPLACE_EXISTING);
+        assertFalse(src.exists(), "Original deleted");
+        assertEquals("new", FileUtils.readFileToString(dest, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void testMoveFileToDirectory_ReplaceExisting() throws Exception {
+        final File destDir = new File(tempDirFile, "moveFileReplaceDestDir");
+        final File src = new File(tempDirFile, "testMoveFileToDirReplace.txt");
+        final File existing = new File(destDir, src.getName());
+        FileUtils.writeStringToFile(src, "new", StandardCharsets.UTF_8);
+        FileUtils.writeStringToFile(existing, "old", StandardCharsets.UTF_8);
+        // Without REPLACE_EXISTING, the existing file is kept.
+        assertThrows(FileExistsException.class, () -> FileUtils.moveFileToDirectory(src, destDir, false));
+        assertEquals("old", FileUtils.readFileToString(existing, StandardCharsets.UTF_8));
+        // With REPLACE_EXISTING, the existing file is replaced.
+        FileUtils.moveFileToDirectory(src, destDir, false, StandardCopyOption.REPLACE_EXISTING);
+        assertFalse(src.exists(), "Original deleted");
+        assertEquals("new", FileUtils.readFileToString(existing, StandardCharsets.UTF_8));
+    }
+
+    @Test
     void testMoveFile_Rename() throws Exception {
         final File destination = new File(tempDirFile, "move1.txt");
 
