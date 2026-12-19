@@ -391,6 +391,13 @@ public class FileUtils {
 
     /**
      * Cleans a directory without deleting it.
+     * <p>
+     * Deletes all files and all subdirectories (recursively) in the given directory. Only the given directory itself remains, and it is
+     * empty when this method returns normally.
+     * </p>
+     * <p>
+     * This differs from {@link PathUtils#cleanDirectory(Path)}, which deletes only files and keeps the subdirectories.
+     * </p>
      *
      * @param directory directory to clean.
      * @throws NullPointerException if the given {@link File} is {@code null}.

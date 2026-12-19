@@ -16,6 +16,7 @@
  */
 package org.apache.commons.io;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.apache.commons.io.file.AbstractTempDirTest;
+import org.apache.commons.io.file.PathUtils;
 import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
@@ -94,6 +96,28 @@ class FileUtilsCleanDirectoryTest extends AbstractTempDirTest {
         FileUtils.cleanDirectory(tempDirFile);
         assertTrue(tempDirFile.exists());
         assertEquals(0, tempDirFile.list().length);
+    }
+
+    /**
+     * FileUtils.cleanDirectory deletes subdirectories, while PathUtils.cleanDirectory keeps them.
+     */
+    @Test
+    void testDeletesSubdirectoriesUnlikePathUtils() throws Exception {
+        final File fileUtilsDir = new File(tempDirFile, "fileUtils");
+        final File pathUtilsDir = new File(tempDirFile, "pathUtils");
+        for (final File dir : new File[] { fileUtilsDir, pathUtilsDir }) {
+            final File sub = new File(dir, "sub");
+            assertTrue(sub.mkdirs());
+            FileUtils.touch(new File(dir, "file"));
+            FileUtils.touch(new File(sub, "file"));
+        }
+        FileUtils.cleanDirectory(fileUtilsDir);
+        assertTrue(fileUtilsDir.exists());
+        assertEquals(0, fileUtilsDir.list().length, "files and subdirectories are deleted");
+        PathUtils.cleanDirectory(pathUtilsDir.toPath());
+        assertTrue(pathUtilsDir.exists());
+        assertArrayEquals(new String[] { "sub" }, pathUtilsDir.list(), "only the subdirectory remains");
+        assertEquals(0, new File(pathUtilsDir, "sub").list().length);
     }
 
     @Test
