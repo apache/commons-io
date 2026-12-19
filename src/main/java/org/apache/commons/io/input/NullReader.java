@@ -101,7 +101,8 @@ public class NullReader extends Reader {
      * Constructs a {@link Reader} that emulates a specified size
      * which supports marking and does not throw EOFException.
      *
-     * @param size The size of the reader to emulate.
+     * @param size The non-negative size of the reader to emulate.
+     * @throws IllegalArgumentException If {@code size} is negative.
      */
     public NullReader(final long size) {
        this(size, true, false);
@@ -111,14 +112,18 @@ public class NullReader extends Reader {
      * Constructs a {@link Reader} that emulates a specified
      * size with option settings.
      *
-     * @param size The size of the reader to emulate.
+     * @param size The non-negative size of the reader to emulate.
      * @param markSupported Whether this instance will support
      * the {@code mark()} functionality.
      * @param throwEofException Whether this implementation
      * will throw an {@link EOFException} or return -1 when the
      * end of file is reached.
+     * @throws IllegalArgumentException If {@code size} is negative.
      */
     public NullReader(final long size, final boolean markSupported, final boolean throwEofException) {
+       if (size < 0) {
+           throw new IllegalArgumentException("size must not be negative: " + size);
+       }
        this.size = size;
        this.markSupported = markSupported;
        this.throwEofException = throwEofException;
@@ -316,7 +321,7 @@ public class NullReader extends Reader {
         if (mark < 0) {
             throw new IOException("No position has been marked");
         }
-        if (position > mark + readLimit) {
+        if (position - mark > readLimit) {
             throw new IOException("Marked position [" + mark +
                     "] is no longer valid - passed the read limit [" +
                     readLimit + "]");
@@ -328,8 +333,8 @@ public class NullReader extends Reader {
     /**
      * Skips a specified number of characters.
      *
-     * @param numberOfChars The number of characters to skip.
-     * @return The number of characters skipped or {@code -1}
+     * @param numberOfChars The number of characters to skip; non-positive requests are ignored.
+     * @return The number of characters skipped, or {@code 0} for a non-positive request, or {@code -1}
      * if the end of file has been reached and
      * {@code throwEofException} is set to {@code false}.
      * @throws EOFException Thrown if the end of file is reached and
@@ -338,18 +343,17 @@ public class NullReader extends Reader {
      */
     @Override
     public long skip(final long numberOfChars) throws IOException {
+        if (numberOfChars <= 0) {
+            return 0;
+        }
         if (eof) {
             throw new IOException("Skip after end of file");
         }
         if (position == size) {
             return doEndOfFile();
         }
-        position += numberOfChars;
-        long returnLength = numberOfChars;
-        if (position > size) {
-            returnLength = numberOfChars - (position - size);
-            position = size;
-        }
+        final long returnLength = Math.min(numberOfChars, size - position);
+        position += returnLength;
         return returnLength;
     }
 

@@ -27,6 +27,8 @@ import java.io.IOException;
 import java.io.Reader;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Tests {@link NullReader}.
@@ -209,6 +211,64 @@ class NullReaderTest {
 
             final IOException e = assertThrows(IOException.class, () -> reader.skip(5));
             assertEquals("Skip after end of file", e.getMessage(), "Skip after EOF IOException message");
+        }
+    }
+
+    @Test
+    void testConstructorNegativeSize() {
+        assertThrows(IllegalArgumentException.class, () -> new NullReader(-1));
+        assertThrows(IllegalArgumentException.class, () -> new NullReader(-1, false, false));
+        assertThrows(IllegalArgumentException.class, () -> new NullReader(-1, false, true));
+        assertThrows(IllegalArgumentException.class, () -> new NullReader(-1, true, false));
+        assertThrows(IllegalArgumentException.class, () -> new NullReader(-1, true, true));
+    }
+
+    @Test
+    void testResetWithinLargeReadLimit() throws IOException {
+        try (NullReader reader = new NullReader(Long.MAX_VALUE)) {
+            assertEquals(Long.MAX_VALUE - 100, reader.skip(Long.MAX_VALUE - 100));
+            reader.mark(Integer.MAX_VALUE);
+            assertEquals(100, reader.skip(200));
+            reader.reset();
+            assertEquals(Long.MAX_VALUE - 100, reader.getPosition());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "9223372036854775807, 9223372036854775806, 2, 1",
+        "9223372036854775807, 9223372036854775806, 9223372036854775807, 1",
+        "0, 0, 1, -1",
+        "10, 1, 0, 0",
+        "10, 1, -1, 0",
+        "10, 1, -9223372036854775808, 0"
+    })
+    void testSkipBounds(final long size, final long position, final long request, final long expected) throws IOException {
+        try (NullReader reader = new NullReader(size, true, false)) {
+            if (position > 0) {
+                assertEquals(position, reader.skip(position));
+            }
+            assertEquals(expected, reader.skip(request));
+            assertEquals(position + Math.max(0, expected), reader.getPosition());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "-9223372036854775808, false",
+        "-1, false",
+        "0, false",
+        "-9223372036854775808, true",
+        "-1, true",
+        "0, true"
+    })
+    void testSkipNonPositive(final long request, final boolean throwEofException) throws IOException {
+        try (NullReader reader = new NullReader(1, true, throwEofException)) {
+            assertEquals(0, reader.skip(request));
+            assertEquals(0, reader.getPosition());
+            assertEquals(1, reader.skip(1));
+            assertEquals(0, reader.skip(request));
+            assertEquals(1, reader.getPosition());
         }
     }
 }
