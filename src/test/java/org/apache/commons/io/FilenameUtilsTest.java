@@ -36,6 +36,8 @@ import org.apache.commons.lang3.SystemUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -261,13 +263,65 @@ class FilenameUtilsTest {
         assertEquals("ext", FilenameUtils.getExtension("../filename.ext"));
 
         if (FilenameUtils.isSystemWindows()) {
-            // Special case handling for NTFS ADS names
-            final IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> FilenameUtils.getExtension("foo.exe:bar.txt"));
-            assertEquals("NTFS ADS separator (':') in file name is forbidden.", e.getMessage());
+            // NTFS ADS name: the extension of the file name part (IO-783)
+            assertEquals("exe", FilenameUtils.getExtension("foo.exe:bar.txt"));
         } else {
             // Upwards compatibility:
             assertEquals("txt", FilenameUtils.getExtension("foo.exe:bar.txt"));
         }
+    }
+
+    /**
+     * Tests NTFS alternate data stream names ({@code fileName:streamName:streamType}) on Windows, with and without drive letters.
+     *
+     * @see <a href="https://issues.apache.org/jira/browse/IO-783">IO-783</a>
+     */
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void testExtensionNtfsAlternateDataStreams_IO_783() {
+        // fileName:streamName
+        assertEquals("exe", FilenameUtils.getExtension("foo.exe:bar.txt"));
+        assertEquals("exe", FilenameUtils.getExtension("foo.exe:bar"));
+        assertEquals("", FilenameUtils.getExtension("foo:bar.txt"));
+        // fileName:streamName:streamType
+        assertEquals("exe", FilenameUtils.getExtension("foo.exe:bar.txt:$DATA"));
+        assertEquals("", FilenameUtils.getExtension("foo:bar.txt:$DATA"));
+        // fileName::streamType (default stream)
+        assertEquals("exe", FilenameUtils.getExtension("foo.exe::$DATA"));
+        assertEquals("", FilenameUtils.getExtension("foo::$DATA"));
+        // Drive letter, no stream
+        assertEquals("txt", FilenameUtils.getExtension("C:file.txt"));
+        assertEquals("txt", FilenameUtils.getExtension("c:file.txt"));
+        assertEquals("", FilenameUtils.getExtension("C:file"));
+        assertEquals("", FilenameUtils.getExtension("C:"));
+        // Drive letter with stream
+        assertEquals("exe", FilenameUtils.getExtension("C:foo.exe:bar.txt"));
+        assertEquals("exe", FilenameUtils.getExtension("C:foo.exe:bar.txt:$DATA"));
+        assertEquals("exe", FilenameUtils.getExtension("C:foo.exe::$DATA"));
+        // Drive letter, path and stream
+        assertEquals("exe", FilenameUtils.getExtension("C:\\dir\\foo.exe:bar.txt"));
+        assertEquals("exe", FilenameUtils.getExtension("C:/dir/foo.exe:bar.txt:$DATA"));
+        assertEquals("", FilenameUtils.getExtension("C:\\dir.ext\\foo:bar.txt"));
+        // A colon in a directory name is not a stream separator
+        assertEquals("txt", FilenameUtils.getExtension("a:b\\c.txt"));
+        // Example from IO-783
+        assertEquals("", FilenameUtils.getExtension(
+                "Top of Information Store\\Archive Informational-severity alert: eDiscovery search started or exported.msg"));
+
+        assertEquals(3, FilenameUtils.indexOfExtension("foo.exe:bar.txt"));
+        assertEquals(6, FilenameUtils.indexOfExtension("C:file.txt"));
+        assertEquals(-1, FilenameUtils.indexOfExtension("foo:bar.txt"));
+
+        assertTrue(FilenameUtils.isExtension("foo.exe:bar.txt", "exe"));
+        assertFalse(FilenameUtils.isExtension("foo.exe:bar.txt", "txt"));
+        assertTrue(FilenameUtils.isExtension("foo:bar.txt", (String) null));
+
+        // removeExtension removes the extension of the file name part and keeps the stream
+        assertEquals("foo:bar.txt", FilenameUtils.removeExtension("foo.exe:bar.txt"));
+        assertEquals("foo::$DATA", FilenameUtils.removeExtension("foo.exe::$DATA"));
+        assertEquals("C:file", FilenameUtils.removeExtension("C:file.txt"));
+        assertEquals("C:\\dir\\foo:bar.txt", FilenameUtils.removeExtension("C:\\dir\\foo.exe:bar.txt"));
+        assertEquals("foo:bar.txt", FilenameUtils.getBaseName("C:\\dir\\foo.exe:bar.txt"));
     }
 
     @Test
@@ -610,9 +664,8 @@ class FilenameUtilsTest {
         assertEquals(-1, FilenameUtils.indexOfExtension("a\\b.notextension\\c"));
 
         if (FilenameUtils.isSystemWindows()) {
-            // Special case handling for NTFS ADS names
-            final IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> FilenameUtils.indexOfExtension("foo.exe:bar.txt"));
-            assertEquals("NTFS ADS separator (':') in file name is forbidden.", e.getMessage());
+            // NTFS ADS name: the extension of the file name part (IO-783)
+            assertEquals(3, FilenameUtils.indexOfExtension("foo.exe:bar.txt"));
         } else {
             // Upwards compatibility on other systems
             assertEquals(11, FilenameUtils.indexOfExtension("foo.exe:bar.txt"));

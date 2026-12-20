@@ -540,10 +540,10 @@ public class FilenameUtils {
     }
 
     /**
-     * Special handling for NTFS ADS: Don't accept colon in the file name.
+     * Gets the index of the first character of the last path component.
      *
      * @param fileName A file name.
-     * @return ADS offsets.
+     * @return The index after the last forward or backslash, or 0 if there is none.
      */
     private static int getAdsCriticalOffset(final String fileName) {
         // Step 1: Remove leading path segments.
@@ -562,6 +562,34 @@ public class FilenameUtils {
     }
 
     /**
+     * Gets the index where the file name part of the last path component ends.
+     * <p>
+     * On Windows, an NTFS alternate data stream name has the form {@code fileName:streamName:streamType}; this method returns the index of the first colon
+     * in the last path component, ignoring a leading drive letter such as {@code "C:"}. On other systems, or when there is no such colon, it returns the
+     * length of the file name.
+     * </p>
+     *
+     * @param fileName A file name, not null.
+     * @return The index where the file name part ends.
+     */
+    private static int indexOfFileNameEnd(final String fileName) {
+        if (!isSystemWindows()) {
+            return fileName.length();
+        }
+        int start = getAdsCriticalOffset(fileName);
+        if (start == 0 && fileName.length() >= 2 && fileName.charAt(1) == ':' && isAsciiLetter(fileName.charAt(0))) {
+            // Skip a drive letter like "C:".
+            start = 2;
+        }
+        final int colon = fileName.indexOf(':', start);
+        return colon == NOT_FOUND ? fileName.length() : colon;
+    }
+
+    private static boolean isAsciiLetter(final char ch) {
+        return ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z';
+    }
+
+    /**
      * Gets the base name, minus the full path and extension, from a full file name.
      * <p>
      * This method will handle a path in either Unix or Windows format. The text after the last forward or backslash and before the last period is returned.
@@ -576,14 +604,13 @@ public class FilenameUtils {
      * a/b/c/    --&gt; ""
      * </pre>
      * <p>
-     * The output will be the same irrespective of the machine that the code is running on, with the exception of a possible {@link IllegalArgumentException} on
-     * Windows (see below).
+     * The output will be the same irrespective of the machine that the code is running on, except for NTFS alternate data stream names on Windows (see
+     * {@link #getExtension(String)}).
      * </p>
      *
      * @param fileName The file name, null returns null.
      * @return The name of the file without the path, or an empty string if none exists.
-     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}), or, on Windows only, its last path component contains a
-     *                                  colon, for example {@code "foo.exe:bar.txt"} or {@code "C:report.txt"}.
+     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}).
      * @see #getExtension(String)
      */
     public static String getBaseName(final String fileName) {
@@ -603,13 +630,15 @@ public class FilenameUtils {
      * a/b/c        --&gt; ""
      * </pre>
      * <p>
-     * The output will be the same irrespective of the machine that the code is running on, with the exception of a possible {@link IllegalArgumentException} on
-     * Windows (see below).
+     * The output will be the same irrespective of the machine that the code is running on, except for NTFS alternate data stream names on Windows (see
+     * below).
      * </p>
      * <p>
-     * On Windows, names like {@code "foo.exe:bar.txt"} identify an alternate data stream ({@code bar.txt}) on the file {@code foo.exe}. Before Commons IO 2.7,
-     * this method returned {@code "txt"} for that name on Windows. Commons IO 2.7 and later throw an {@link IllegalArgumentException} on Windows instead.
-     * On other operating systems, this method continues to treat the name as text and returns {@code "txt"}.
+     * On Windows, names like {@code "foo.exe:bar.txt"} identify an NTFS alternate data stream ({@code bar.txt}) on the file {@code foo.exe}. The general form
+     * is {@code fileName:streamName:streamType}. On Windows, this method returns the extension of the file name part, so {@code "foo.exe:bar.txt"} and
+     * {@code "foo.exe:bar.txt:$DATA"} return {@code "exe"}. A leading drive letter is not a stream separator: {@code "C:file.txt"} returns {@code "txt"}.
+     * Commons IO 2.7 to 2.22.0 threw an {@link IllegalArgumentException} for these names on Windows. On other operating systems, the colon is an ordinary
+     * character and {@code "foo.exe:bar.txt"} returns {@code "txt"}.
      * </p>
      *
      * <p>
@@ -619,10 +648,8 @@ public class FilenameUtils {
      *
      * @param fileName The file name to retrieve the extension of.
      * @return The extension of the file or an empty string if none exists or {@code null} if the file name is {@code null}.
-     * @throws IllegalArgumentException <strong>Windows only:</strong> the last path component contains a colon, for example {@code "foo.exe:bar.txt"} or
-     *                                  {@code "C:report.txt"}.
      */
-    public static String getExtension(final String fileName) throws IllegalArgumentException {
+    public static String getExtension(final String fileName) {
         if (fileName == null) {
             return null;
         }
@@ -630,7 +657,7 @@ public class FilenameUtils {
         if (index == NOT_FOUND) {
             return EMPTY_STRING;
         }
-        return fileName.substring(index + 1);
+        return fileName.substring(index + 1, indexOfFileNameEnd(fileName));
     }
 
     /**
@@ -940,32 +967,24 @@ public class FilenameUtils {
      * handle a file in either Unix or Windows format.
      * </p>
      * <p>
-     * The output will be the same irrespective of the machine that the code is running on, with the exception of a possible {@link IllegalArgumentException} on
-     * Windows (see below).
+     * The output will be the same irrespective of the machine that the code is running on, except for NTFS alternate data stream names on Windows (see
+     * below).
      * </p>
      * <p>
-     * On Windows, names like {@code "foo.exe:bar.txt"} identify an alternate data stream ({@code bar.txt}) on the file {@code foo.exe}. Before Commons IO 2.7,
-     * this method returned {@code 11} for that name on Windows. Commons IO 2.7 and later throw an {@link IllegalArgumentException} on Windows instead.
-     * On other operating systems, this method continues to treat the name as text and returns {@code 11}.
+     * On Windows, names like {@code "foo.exe:bar.txt"} identify an NTFS alternate data stream ({@code bar.txt}) on the file {@code foo.exe}. On Windows, this
+     * method looks for the extension in the file name part only, so it returns {@code 3} for {@code "foo.exe:bar.txt"}, and {@code 6} for
+     * {@code "C:file.txt"} (a leading drive letter is not a stream separator). Commons IO 2.7 to 2.22.0 threw an {@link IllegalArgumentException} for these
+     * names on Windows. On other operating systems, the colon is an ordinary character and {@code "foo.exe:bar.txt"} returns {@code 11}.
      * </p>
      *
      * @param fileName The file name to find the last extension separator in, null returns -1.
      * @return The index of the last extension separator character, or -1 if there is no such character.
-     * @throws IllegalArgumentException <strong>Windows only:</strong> the last path component contains a colon, for example {@code "foo.exe:bar.txt"} or
-     *                                  {@code "C:report.txt"}.
      */
-    public static int indexOfExtension(final String fileName) throws IllegalArgumentException {
+    public static int indexOfExtension(final String fileName) {
         if (fileName == null) {
             return NOT_FOUND;
         }
-        if (isSystemWindows()) {
-            // Special handling for NTFS ADS: Don't accept colon in the file name.
-            final int offset = fileName.indexOf(':', getAdsCriticalOffset(fileName));
-            if (offset != -1) {
-                throw new IllegalArgumentException("NTFS ADS separator (':') in file name is forbidden.");
-            }
-        }
-        final int extensionPos = fileName.lastIndexOf(EXTENSION_SEPARATOR);
+        final int extensionPos = fileName.lastIndexOf(EXTENSION_SEPARATOR, indexOfFileNameEnd(fileName) - 1);
         final int lastSeparator = indexOfLastSeparator(fileName);
         return lastSeparator > extensionPos ? NOT_FOUND : extensionPos;
     }
@@ -1005,8 +1024,7 @@ public class FilenameUtils {
      * @param fileName   The file name, null returns false.
      * @param extensions The extensions to check for, null checks for no extension.
      * @return true if the file name is one of the extensions.
-     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}), or, on Windows only, its last path component contains a
-     *                                  colon, for example {@code "foo.exe:bar.txt"} or {@code "C:report.txt"}.
+     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}).
      * @see #getExtension(String)
      */
     public static boolean isExtension(final String fileName, final Collection<String> extensions) {
@@ -1030,8 +1048,7 @@ public class FilenameUtils {
      * @param fileName  The file name, null returns false.
      * @param extension The extension to check for, null or empty checks for no extension.
      * @return true if the file name has the specified extension.
-     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}), or, on Windows only, its last path component contains a
-     *                                  colon, for example {@code "foo.exe:bar.txt"} or {@code "C:report.txt"}.
+     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}).
      * @see #getExtension(String)
      */
     public static boolean isExtension(final String fileName, final String extension) {
@@ -1055,8 +1072,7 @@ public class FilenameUtils {
      * @param fileName   The file name, null returns false.
      * @param extensions The extensions to check for, null checks for no extension.
      * @return true if the file name is one of the extensions.
-     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}), or, on Windows only, its last path component contains a
-     *                                  colon, for example {@code "foo.exe:bar.txt"} or {@code "C:report.txt"}.
+     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}).
      * @see #getExtension(String)
      */
     public static boolean isExtension(final String fileName, final String... extensions) {
@@ -1429,14 +1445,13 @@ public class FilenameUtils {
      * a.b\c      --&gt; a.b\c
      * </pre>
      * <p>
-     * The output will be the same irrespective of the machine that the code is running on, with the exception of a possible {@link IllegalArgumentException} on
-     * Windows (see below).
+     * The output will be the same irrespective of the machine that the code is running on, except for NTFS alternate data stream names on Windows (see
+     * {@link #getExtension(String)}).
      * </p>
      *
      * @param fileName The file name, null returns null.
      * @return The file name minus the extension.
-     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}), or, on Windows only, its last path component contains a
-     *                                  colon, for example {@code "foo.exe:bar.txt"} or {@code "C:report.txt"}.
+     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}).
      * @see #getExtension(String)
      */
     public static String removeExtension(final String fileName) {
@@ -1448,7 +1463,7 @@ public class FilenameUtils {
         if (index == NOT_FOUND) {
             return fileName;
         }
-        return fileName.substring(0, index);
+        return fileName.substring(0, index) + fileName.substring(indexOfFileNameEnd(fileName));
     }
 
     /**
