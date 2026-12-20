@@ -64,6 +64,7 @@ class PathUtilsCleanDirectoryTest {
         PathUtils.copyDirectory(Paths.get("src/test/resources/org/apache/commons/io/dirs-2-file-size-2"), tempDir);
         assertCounts(3, 2, 2, PathUtils.cleanDirectory(tempDir));
         assertTrue(Files.exists(tempDir));
+        assertCounts(3, 0, 0, PathUtils.countDirectory(tempDir));
     }
 
     /**

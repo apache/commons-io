@@ -390,12 +390,17 @@ public class FileUtils {
     }
 
     /**
-     * Cleans a directory without deleting it.
+     * Recursively deletes all files and subdirectories in the given directory, leaving the directory itself in place.
      *
-     * @param directory directory to clean.
-     * @throws NullPointerException if the given {@link File} is {@code null}.
-     * @throws IllegalArgumentException if the {@code directory} does not exist or is not a directory.
-     * @throws IOException Thrown if an I/O error occurs.
+     * <p>
+     * To delete files throughout the directory tree while preserving its structure, use {@link PathUtils#cleanDirectory(Path)}.
+     * </p>
+     *
+     * @param directory the directory to clean.
+     * @throws NullPointerException if {@code directory} is {@code null}.
+     * @throws FileNotFoundException if {@code directory} does not exist.
+     * @throws IllegalArgumentException if {@code directory} exists but is not a directory.
+     * @throws IOException if an I/O error occurs.
      * @see #forceDelete(File)
      */
     public static void cleanDirectory(final File directory) throws IOException {
