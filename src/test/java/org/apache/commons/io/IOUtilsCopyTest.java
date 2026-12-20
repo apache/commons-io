@@ -274,18 +274,13 @@ class IOUtilsCopyTest {
 
     @Test
     void testCopy_readerToAppendable_IO84() throws Exception {
-        final long size = (long) Integer.MAX_VALUE + (long) 1;
-        final Reader reader = new NullReader(size);
-        final NullWriter writer = new NullWriter();
-
-        // Test copy() method
-        assertEquals(size, IOUtils.copy(reader, (Appendable) writer));
-
-        // reset the input
-        reader.close();
-
-        // Test copyLarge() method
-        assertEquals(size, IOUtils.copyLarge(reader, writer), "copy()");
+        final long size = Integer.MAX_VALUE + 1L;
+        try (Reader reader = new NullReader(size)) {
+            assertEquals(size, IOUtils.copy(reader, (Appendable) NullWriter.INSTANCE));
+        }
+        try (Reader reader = new NullReader(size)) {
+            assertEquals(size, IOUtils.copyLarge(reader, NullWriter.INSTANCE), "copyLarge()");
+        }
     }
 
     @Test
@@ -421,18 +416,13 @@ class IOUtilsCopyTest {
      */
     @Test
     void testCopy_readerToWriter_IO84() throws Exception {
-        final long size = (long) Integer.MAX_VALUE + (long) 1;
-        final Reader reader = new NullReader(size);
-        final Writer writer = new NullWriter();
-
-        // Test copy() method
-        assertEquals(-1, IOUtils.copy(reader, writer));
-
-        // reset the input
-        reader.close();
-
-        // Test copyLarge() method
-        assertEquals(size, IOUtils.copyLarge(reader, writer), "copyLarge()");
+        final long size = Integer.MAX_VALUE + 1L;
+        try (Reader reader = new NullReader(size)) {
+            assertEquals(-1, IOUtils.copy(reader, NullWriter.INSTANCE));
+        }
+        try (Reader reader = new NullReader(size)) {
+            assertEquals(size, IOUtils.copyLarge(reader, NullWriter.INSTANCE), "copyLarge()");
+        }
     }
 
     @Test

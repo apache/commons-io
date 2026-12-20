@@ -37,8 +37,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Tests {@link NullReader} at position and mark boundaries and over all 200,000 four-step sequences of ten operations,
- * five sizes, both EOF policies, and both mark-support settings.
+ * Tests {@link NullReader} at position and mark boundaries and over all 400,000 four-step sequences of ten operations,
+ * ten sizes, both mark-support settings, and both EOF modes.
  */
 class NullReaderBoundaryTest {
 
@@ -49,7 +49,7 @@ class NullReaderBoundaryTest {
         private final boolean throwEof;
         private BigInteger position;
         private BigInteger mark;
-        private boolean eof;
+        private boolean closed;
         private Class<? extends Exception> failure;
 
         private Model(final long size, final boolean markSupported, final boolean throwEof) {
@@ -61,6 +61,12 @@ class NullReaderBoundaryTest {
 
         private long step(final Operation operation) {
             failure = null;
+            if (closed) {
+                if (operation != Operation.CLOSE) {
+                    failure = IOException.class;
+                }
+                return 0;
+            }
             switch (operation) {
             case EMPTY_READ:
             case ZERO_SKIP:
@@ -72,37 +78,31 @@ class NullReaderBoundaryTest {
                 if (markSupported) {
                     mark = position;
                 } else {
-                    failure = UnsupportedOperationException.class;
+                    failure = IOException.class;
                 }
                 return 0;
             case RESET:
                 if (!markSupported) {
-                    failure = UnsupportedOperationException.class;
+                    failure = IOException.class;
                 } else if (mark == null || position.compareTo(mark.add(BigInteger.ONE)) > 0) {
                     failure = IOException.class;
                 } else {
                     position = mark;
-                    eof = false;
                 }
                 return 0;
             case CLOSE:
-                position = BigInteger.ZERO;
+                closed = true;
                 mark = null;
-                eof = false;
                 return 0;
             default:
                 break;
             }
-            if (eof) {
-                failure = IOException.class;
-                return 0;
-            }
             if (position.equals(size)) {
-                eof = true;
                 if (throwEof) {
                     failure = EOFException.class;
+                    return 0;
                 }
-                return -1;
+                return operation == Operation.SKIP || operation == Operation.MAX_SKIP ? 0 : -1;
             }
             final long request = operation == Operation.BULK_READ ? 3 : operation == Operation.MAX_SKIP ? Long.MAX_VALUE : 1;
             final BigInteger start = position;
@@ -166,6 +166,11 @@ class NullReaderBoundaryTest {
                     assertEquals(model.position.longValueExact(), reader.getPosition());
                     assertEquals(size, reader.getSize());
                     assertEquals(markSupported, reader.markSupported());
+                    if (model.closed) {
+                        assertThrowsExactly(IOException.class, reader::ready);
+                    } else {
+                        assertEquals(model.position.compareTo(model.size) < 0, reader.ready());
+                    }
                 } catch (final AssertionError | IOException | RuntimeException ex) {
                     throw new AssertionError("Step " + (step + 1) + " of " + Arrays.toString(sequence), ex);
                 }
@@ -174,15 +179,12 @@ class NullReaderBoundaryTest {
     }
 
     private static long expectedCount(final long size, final long position, final long request) {
-        if (position == size && request > 0) {
-            return -1;
-        }
         final BigInteger start = BigInteger.valueOf(position);
         return start.add(BigInteger.valueOf(request)).min(BigInteger.valueOf(size)).subtract(start).longValueExact();
     }
 
     static Stream<Arguments> testAllShortSequences() {
-        return Stream.of(0L, 1L, 3L, Long.MAX_VALUE - 1, Long.MAX_VALUE)
+        return Stream.of(0L, 1L, 2L, 3L, 4L, Integer.MAX_VALUE - 1L, (long) Integer.MAX_VALUE, Integer.MAX_VALUE + 1L, Long.MAX_VALUE - 1, Long.MAX_VALUE)
                 .flatMap(size -> Stream.of(false, true).flatMap(mark -> Stream.of(false, true).map(eof -> Arguments.of(size, mark, eof))));
     }
 
@@ -202,17 +204,17 @@ class NullReaderBoundaryTest {
     }
 
     @Test
-    void testCloseClearsMarkAndEof() throws IOException {
+    void testCloseAtEof() throws IOException {
         try (NullReader reader = new NullReader(Long.MAX_VALUE)) {
             assertEquals(Long.MAX_VALUE - 1, reader.skip(Long.MAX_VALUE - 1));
             reader.mark(1);
             assertEquals(0, reader.read());
             assertEquals(-1, reader.read());
             reader.close();
-            assertEquals(0, reader.getPosition());
             assertThrowsExactly(IOException.class, reader::reset);
-            assertEquals(0, reader.read());
-            assertEquals(1, reader.getPosition());
+            assertThrowsExactly(IOException.class, reader::read);
+            assertThrowsExactly(IOException.class, () -> reader.skip(1));
+            assertEquals(Long.MAX_VALUE, reader.getPosition());
         }
     }
 
@@ -272,16 +274,17 @@ class NullReaderBoundaryTest {
                 Long.MAX_VALUE - 2, Long.MAX_VALUE - 1, Long.MAX_VALUE).flatMap(size -> {
             final Stream<Long> positions = Stream.of(0L, 1L, size - Integer.MAX_VALUE - 1, size - 2, size - 1, size);
             return positions.filter(position -> position >= 0 && position <= size).distinct()
-                    .flatMap(position -> Stream.of(false, true).map(eof -> Arguments.of(size, position, eof)));
+                    .flatMap(position -> Stream.of(false, true)
+                            .flatMap(mark -> Stream.of(false, true).map(eof -> Arguments.of(size, position, mark, eof))));
         });
     }
 
-    @ParameterizedTest(name = "size={0}, position={1}, throwEof={2}")
+    @ParameterizedTest(name = "size={0}, position={1}, markSupported={2}, throwEof={3}")
     @MethodSource
-    void testPositionThresholds(final long size, final long position, final boolean throwEof) throws IOException {
+    void testPositionThresholds(final long size, final long position, final boolean markSupported, final boolean throwEof) throws IOException {
         for (final long request : new long[] {Long.MIN_VALUE, -1, 0, 1, 2, 3, Integer.MAX_VALUE, Integer.MAX_VALUE + 1L, Long.MAX_VALUE}) {
             final String context = "skip(" + request + ")";
-            try (NullReader reader = new NullReader(size, true, throwEof)) {
+            try (NullReader reader = new NullReader(size, markSupported, throwEof)) {
                 assertEquals(position, reader.skip(position));
                 if (request < 0) {
                     assertThrows(IllegalArgumentException.class, () -> reader.skip(request), context);
@@ -289,30 +292,32 @@ class NullReaderBoundaryTest {
                     continue;
                 }
                 final long expected = expectedCount(size, position, request);
-                if (expected < 0 && throwEof) {
-                    assertThrows(EOFException.class, () -> reader.skip(request), context);
+                if (throwEof && position == size && request > 0) {
+                    assertThrowsExactly(EOFException.class, () -> reader.skip(request), context);
                 } else {
                     assertEquals(expected, reader.skip(request), context);
                 }
-                assertEquals(position + Math.max(0, expected), reader.getPosition(), context);
+                assertEquals(position + expected, reader.getPosition(), context);
             }
         }
         for (final int length : new int[] {0, 1, 2, 3, 4}) {
             for (final int offset : new int[] {0, 1, 2}) {
                 final String context = "offset=" + offset + ", length=" + length;
-                try (NullReader reader = new NullReader(size, true, throwEof)) {
+                try (NullReader reader = new NullReader(size, markSupported, throwEof)) {
                     assertEquals(position, reader.skip(position));
                     final char[] chars = new char[offset + length + 1];
                     Arrays.fill(chars, 'x');
-                    final char[] original = chars.clone();
-                    final long expected = expectedCount(size, position, length);
-                    if (expected < 0 && throwEof) {
-                        assertThrows(EOFException.class, () -> reader.read(chars, offset, length), context);
+                    final char[] expected = chars.clone();
+                    final int count = Math.toIntExact(expectedCount(size, position, length));
+                    Arrays.fill(expected, offset, offset + count, '\0');
+                    final boolean atEof = position == size && length > 0;
+                    if (throwEof && atEof) {
+                        assertThrowsExactly(EOFException.class, () -> reader.read(chars, offset, length), context);
                     } else {
-                        assertEquals(expected, reader.read(chars, offset, length), context);
+                        assertEquals(atEof ? -1 : count, reader.read(chars, offset, length), context);
                     }
-                    assertEquals(position + Math.max(0, expected), reader.getPosition(), context);
-                    assertArrayEquals(original, chars, context);
+                    assertEquals(position + count, reader.getPosition(), context);
+                    assertArrayEquals(expected, chars, context);
                 }
             }
         }
@@ -371,14 +376,14 @@ class NullReaderBoundaryTest {
             reader.mark(1);
             assertInvalidReads(reader);
             assertEquals(0, reader.read());
-            assertInvalidReads(reader);
-            if (throwEof) {
-                assertThrows(EOFException.class, reader::read);
-            } else {
-                assertEquals(-1, reader.read());
+            for (int i = 0; i < 2; i++) {
+                assertInvalidReads(reader);
+                if (throwEof) {
+                    assertThrowsExactly(EOFException.class, reader::read);
+                } else {
+                    assertEquals(-1, reader.read());
+                }
             }
-            assertInvalidReads(reader);
-            assertThrowsExactly(IOException.class, reader::read);
             reader.reset();
             assertEquals(Long.MAX_VALUE - 1, reader.getPosition());
         }
