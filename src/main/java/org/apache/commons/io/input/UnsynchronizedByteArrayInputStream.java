@@ -244,7 +244,8 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
         requireNonNegative(offset, "offset");
         requireNonNegative(length, "length");
         this.data = Objects.requireNonNull(data, "data");
-        this.eod = Math.min(minPosLen(data, offset) + length, data.length);
+        // Use long arithmetic: offset + length can exceed Integer.MAX_VALUE.
+        this.eod = (int) Math.min((long) minPosLen(data, offset) + length, data.length);
         this.offset = minPosLen(data, offset);
         this.markedOffset = minPosLen(data, offset);
     }
