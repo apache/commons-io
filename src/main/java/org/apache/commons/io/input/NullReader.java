@@ -40,12 +40,8 @@ import org.apache.commons.io.IOUtils;
  * test execution times.
  * </p>
  * <p>
- * This implementation returns a space from the method that
- * reads a character and leaves the array unchanged in the read
- * methods that are passed a character array.
- * If alternative data is required the {@code processChar()} and
- * {@code processChars()} methods can be implemented to generate
- * data, for example:
+ * By default, {@link #read()} returns zero for each character and bulk reads leave the array unchanged.
+ * Subclasses can override {@link #processChar()} and {@link #processChars(char[], int, int)} to generate data.
  * </p>
  *
  * <pre>
@@ -53,13 +49,11 @@ import org.apache.commons.io.IOUtils;
  *      public TestReader(int size) {
  *          super(size);
  *      }
- *      protected char processChar() {
- *          return ... // return required value here
+ *      protected int processChar() {
+ *          return 'x';
  *      }
  *      protected void processChars(char[] chars, int offset, int length) {
- *          for (int i = offset; i &lt; length; i++) {
- *              chars[i] = ... // set array value here
- *          }
+ *          java.util.Arrays.fill(chars, offset, offset + length, 'x');
  *      }
  *  }
  * </pre>
@@ -88,40 +82,39 @@ public class NullReader extends Reader {
     private boolean eof;
 
     /**
-     * Constructs a {@link Reader} that emulates a size 0 reader
-     * which supports marking and does not throw EOFException.
+     * Constructs an empty reader that supports marking and returns {@code -1} at EOF.
      *
      * @since 2.7
      */
     public NullReader() {
-       this(0, true, false);
+        this(0, true, false);
     }
 
     /**
-     * Constructs a {@link Reader} that emulates a specified size
-     * which supports marking and does not throw EOFException.
+     * Constructs a reader of the specified size that supports marking and returns {@code -1} at EOF.
      *
-     * @param size The size of the reader to emulate.
+     * @param size The non-negative number of characters to emulate.
+     * @throws IllegalArgumentException If {@code size} is negative.
      */
     public NullReader(final long size) {
-       this(size, true, false);
+        this(size, true, false);
     }
 
     /**
-     * Constructs a {@link Reader} that emulates a specified
-     * size with option settings.
+     * Constructs a reader with the specified size, mark support, and EOF behavior.
      *
-     * @param size The size of the reader to emulate.
-     * @param markSupported Whether this instance will support
-     * the {@code mark()} functionality.
-     * @param throwEofException Whether this implementation
-     * will throw an {@link EOFException} or return -1 when the
-     * end of file is reached.
+     * @param size              The non-negative number of characters to emulate.
+     * @param markSupported     Whether this reader supports {@link #mark(int)} and {@link #reset()}.
+     * @param throwEofException Whether to throw an {@link EOFException} instead of returning {@code -1} when first reporting EOF.
+     * @throws IllegalArgumentException If {@code size} is negative.
      */
     public NullReader(final long size, final boolean markSupported, final boolean throwEofException) {
-       this.size = size;
-       this.markSupported = markSupported;
-       this.throwEofException = throwEofException;
+        if (size < 0) {
+            throw new IllegalArgumentException("size must not be negative: " + size);
+        }
+        this.size = size;
+        this.markSupported = markSupported;
+        this.throwEofException = throwEofException;
     }
 
     /**
@@ -174,8 +167,7 @@ public class NullReader extends Reader {
     /**
      * Marks the current position.
      *
-     * @param readLimit The number of characters before this marked position
-     * is invalid.
+     * @param readLimit The maximum number of characters that can be read or skipped while the mark remains valid.
      * @throws UnsupportedOperationException if mark is not supported.
      */
     @Override
@@ -228,12 +220,9 @@ public class NullReader extends Reader {
     /**
      * Reads a character.
      *
-     * @return Either The character value returned by {@code processChar()}
-     * or {@code -1} if the end of file has been reached and
-     * {@code throwEofException} is set to {@code false}.
-     * @throws EOFException Thrown if the end of file is reached and
-     * {@code throwEofException} is set to {@code true}.
-     * @throws IOException Thrown if trying to read past the end of file.
+     * @return The value returned by {@link #processChar()}, or {@code -1} when first reporting EOF if {@code throwEofException} is false.
+     * @throws EOFException If this read first reports EOF and {@code throwEofException} is true.
+     * @throws IOException If EOF has already been reported.
      */
     @Override
     public int read() throws IOException {
@@ -248,15 +237,13 @@ public class NullReader extends Reader {
     }
 
     /**
-     * Reads some characters into the specified array.
+     * Reads up to {@code chars.length} characters into the specified array.
      *
      * @param chars The character array to read into.
-     * @return The number of characters read or {@code -1}
-     * if the end of file has been reached and
-     * {@code throwEofException} is set to {@code false}.
-     * @throws EOFException Thrown if the end of file is reached and
-     * {@code throwEofException} is set to {@code true}.
-     * @throws IOException Thrown if trying to read past the end of file.
+     * @return The number of characters read, zero for an empty array, or {@code -1} when first reporting EOF if {@code throwEofException} is false.
+     * @throws NullPointerException If the array is {@code null}.
+     * @throws EOFException If a positive-length read first reports EOF and {@code throwEofException} is true.
+     * @throws IOException If a positive-length read is attempted after EOF has already been reported.
      */
     @Override
     public int read(final char[] chars) throws IOException {
@@ -264,19 +251,16 @@ public class NullReader extends Reader {
     }
 
     /**
-     * Reads the specified number characters into an array.
+     * Reads up to the specified number of characters into an array.
      *
-     * @param chars The character array to read into.
-     * @param offset The offset to start reading characters into.
-     * @param length The number of characters to read.
-     * @return The number of characters read or {@code -1}
-     * if the end of file has been reached and
-     * {@code throwEofException} is set to {@code false}.
+     * @param chars  The character array to read into.
+     * @param offset The starting offset in the array.
+     * @param length The maximum number of characters to read.
+     * @return The number of characters read, zero if {@code length} is zero, or {@code -1} when first reporting EOF if {@code throwEofException} is false.
      * @throws NullPointerException if the array is {@code null}.
      * @throws IndexOutOfBoundsException if {@code offset} or {@code length} are negative, or if {@code offset + length} is greater than {@code chars.length}.
-     * @throws EOFException Thrown if the end of file is reached and
-     * {@code throwEofException} is set to {@code true}.
-     * @throws IOException Thrown if trying to read past the end of file.
+     * @throws EOFException If a positive-length read first reports EOF and {@code throwEofException} is true.
+     * @throws IOException If a positive-length read is attempted after EOF has already been reported.
      */
     @Override
     public int read(final char[] chars, final int offset, final int length) throws IOException {
@@ -290,23 +274,17 @@ public class NullReader extends Reader {
         if (position == size) {
             return doEndOfFile();
         }
-        position += length;
-        int returnLength = length;
-        if (position > size) {
-            returnLength = length - (int) (position - size);
-            position = size;
-        }
+        final int returnLength = (int) Math.min(length, size - position);
+        position += returnLength;
         processChars(chars, offset, returnLength);
         return returnLength;
     }
 
     /**
-     * Resets the stream to the point when mark was last called.
+     * Restores the marked position and clears the EOF state.
      *
-     * @throws UnsupportedOperationException if mark is not supported.
-     * @throws IOException If no position has been marked
-     * or the read limit has been exceeded since the last position was
-     * marked.
+     * @throws UnsupportedOperationException If marking is not supported.
+     * @throws IOException If no position has been marked or the read limit has been exceeded.
      */
     @Override
     public synchronized void reset() throws IOException {
@@ -316,7 +294,7 @@ public class NullReader extends Reader {
         if (mark < 0) {
             throw new IOException("No position has been marked");
         }
-        if (position > mark + readLimit) {
+        if (position - mark > readLimit) {
             throw new IOException("Marked position [" + mark +
                     "] is no longer valid - passed the read limit [" +
                     readLimit + "]");
@@ -326,30 +304,35 @@ public class NullReader extends Reader {
     }
 
     /**
-     * Skips a specified number of characters.
+     * Skips up to the specified number of characters.
      *
-     * @param numberOfChars The number of characters to skip.
-     * @return The number of characters skipped or {@code -1}
-     * if the end of file has been reached and
-     * {@code throwEofException} is set to {@code false}.
-     * @throws EOFException Thrown if the end of file is reached and
-     * {@code throwEofException} is set to {@code true}.
-     * @throws IOException Thrown if trying to read past the end of file.
+     * <p>
+     * A zero skip leaves the reader unchanged, even after EOF has been reported. Skipping the last character returns the actual count.
+     * The next positive skip or nonempty read reports EOF.
+     * </p>
+     *
+     * @param numberOfChars The non-negative number of characters to skip.
+     * @return The number of characters skipped, zero for a zero request, or {@code -1} when first reporting EOF if {@code throwEofException} is false.
+     * @throws IllegalArgumentException If {@code numberOfChars} is negative.
+     * @throws EOFException If a positive skip first reports EOF and {@code throwEofException} is true.
+     * @throws IOException If a positive skip is attempted after EOF has already been reported.
      */
     @Override
     public long skip(final long numberOfChars) throws IOException {
+        if (numberOfChars < 0) {
+            throw new IllegalArgumentException("Number of characters to skip is less than zero: " + numberOfChars);
+        }
+        if (numberOfChars == 0) {
+            return 0;
+        }
         if (eof) {
             throw new IOException("Skip after end of file");
         }
         if (position == size) {
             return doEndOfFile();
         }
-        position += numberOfChars;
-        long returnLength = numberOfChars;
-        if (position > size) {
-            returnLength = numberOfChars - (position - size);
-            position = size;
-        }
+        final long returnLength = Math.min(numberOfChars, size - position);
+        position += returnLength;
         return returnLength;
     }
 
