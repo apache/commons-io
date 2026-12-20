@@ -2685,6 +2685,48 @@ class FileUtilsTest extends AbstractTempDirTest {
     }
 
     @Test
+    void testMoveFile_ReplaceExisting_CopyDelete_Failed() throws Exception {
+        final File destination = new File(tempDirFile, "testMoveFileReplaceCopyDeleteFailedDest.txt");
+        FileUtils.writeStringToFile(destination, "old", StandardCharsets.UTF_8);
+        final File src = new File(testFile1.getAbsolutePath()) {
+            private static final long serialVersionUID = 1L;
+
+            // Force delete failure
+            @Override
+            public boolean delete() {
+                return false;
+            }
+
+            // Force renameTo to fail, as if destination is on another file system
+            @Override
+            public boolean renameTo(final File f) {
+                return false;
+            }
+        };
+        assertThrows(IOException.class, () -> FileUtils.moveFile(src, destination, StandardCopyOption.REPLACE_EXISTING));
+        assertTrue(src.exists(), "Original exists");
+        assertEquals("old", FileUtils.readFileToString(destination, StandardCharsets.UTF_8), "Existing destination kept");
+        // No temporary file is left behind
+        assertEquals(1, tempDirFile.listFiles((dir, name) -> name.startsWith(destination.getName())).length);
+    }
+
+    @Test
+    void testMoveFile_ReplaceExisting_SymbolicLinkToDestination() throws Exception {
+        final File dest = new File(tempDirFile, "target.txt");
+        final File src = new File(tempDirFile, "link.txt");
+        FileUtils.writeStringToFile(dest, "original", StandardCharsets.UTF_8);
+        try {
+            Files.createSymbolicLink(src.toPath(), dest.toPath().toAbsolutePath());
+        } catch (final IOException | UnsupportedOperationException e) {
+            // For example, on Windows without the privilege to create symbolic links
+            assumeTrue(false, "Cannot create symbolic link: " + e);
+        }
+        assertThrows(IllegalArgumentException.class, () -> FileUtils.moveFile(src, dest, StandardCopyOption.REPLACE_EXISTING));
+        assertFalse(Files.isSymbolicLink(dest.toPath()), "Destination is not replaced by a link");
+        assertEquals("original", FileUtils.readFileToString(dest, StandardCharsets.UTF_8));
+    }
+
+    @Test
     void testMoveFileToDirectory_ReplaceExisting() throws Exception {
         final File destDir = new File(tempDirFile, "moveFileReplaceDestDir");
         final File src = new File(tempDirFile, "testMoveFileToDirReplace.txt");

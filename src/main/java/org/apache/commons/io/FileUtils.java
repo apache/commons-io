@@ -2605,6 +2605,8 @@ public class FileUtils {
      * <p>
      * If the destination file exists, it is replaced only if {@code copyOptions} contains
      * {@link StandardCopyOption#REPLACE_EXISTING}; otherwise a {@link FileExistsException} is thrown.
+     * When an existing destination is replaced by a "copy and delete", the destination is only replaced after the
+     * source file has been deleted, so a failed move leaves the existing destination unchanged.
      * </p>
      *
      * @param srcFile The file to be moved.
@@ -2614,23 +2616,71 @@ public class FileUtils {
      * @throws FileExistsException if the destination file exists and {@code copyOptions} does not contain
      *         {@link StandardCopyOption#REPLACE_EXISTING}.
      * @throws FileNotFoundException if the source file does not exist.
-     * @throws IllegalArgumentException if {@code srcFile} is a directory.
+     * @throws IllegalArgumentException if {@code srcFile} is a directory, or if the destination file exists and
+     *         {@code srcFile} and {@code destFile} resolve to the same file.
      * @throws IOException Thrown if an error occurs or setting the last-modified time didn't succeed.
      * @since 2.9.0
      */
     public static void moveFile(final File srcFile, final File destFile, final CopyOption... copyOptions) throws IOException {
         Objects.requireNonNull(destFile, "destFile");
         checkFileExists(srcFile, "srcFile");
-        if (!isReplaceExisting(copyOptions)) {
+        final boolean replaceExisting = isReplaceExisting(copyOptions);
+        if (!replaceExisting) {
             requireAbsent(destFile, "destFile");
+        }
+        final boolean destExists = destFile.exists();
+        if (destExists) {
+            // Moving a file onto itself, for example a symbolic link onto its target, would destroy it.
+            requireCanonicalPathsNotEquals(srcFile, destFile);
         }
         final boolean rename = srcFile.renameTo(destFile);
         if (!rename) {
+            if (destExists) {
+                moveFileReplacingExisting(srcFile, destFile, copyOptions);
+            } else {
+                // Don't interfere with file date on move, handled by StandardCopyOption.COPY_ATTRIBUTES
+                copyFile(srcFile, destFile, false, copyOptions);
+                if (!srcFile.delete()) {
+                    deleteQuietly(destFile);
+                    throw new IOException("Failed to delete original file '" + srcFile + "' after copy to '" + destFile + "'");
+                }
+            }
+        }
+    }
+
+    /**
+     * Moves a file onto an existing destination with a "copy and delete" that preserves the destination on failure.
+     * <p>
+     * The source is first copied to a temporary file next to the destination. The destination is only replaced after
+     * the source has been deleted; if the source cannot be deleted, the temporary file is removed and the destination
+     * is left unchanged.
+     * </p>
+     *
+     * @param srcFile The file to be moved.
+     * @param destFile The existing destination file.
+     * @param copyOptions Copy options, must contain {@link StandardCopyOption#REPLACE_EXISTING}.
+     * @throws IOException Thrown if an error occurs.
+     */
+    private static void moveFileReplacingExisting(final File srcFile, final File destFile, final CopyOption... copyOptions) throws IOException {
+        final Path destPath = destFile.getAbsoluteFile().toPath();
+        final Path destDir = Objects.requireNonNull(destPath.getParent(), "destFile parent");
+        final Path tempPath = Files.createTempFile(destDir, destFile.getName(), ".tmp");
+        boolean srcDeleted = false;
+        try {
             // Don't interfere with file date on move, handled by StandardCopyOption.COPY_ATTRIBUTES
-            copyFile(srcFile, destFile, false, copyOptions);
+            copyFile(srcFile, tempPath.toFile(), false, copyOptions);
             if (!srcFile.delete()) {
-                deleteQuietly(destFile);
-                throw new IOException("Failed to delete original file '" + srcFile + "' after copy to '" + destFile + "'");
+                throw new IOException("Failed to delete original file '" + srcFile + "' after copy to '" + tempPath + "'");
+            }
+            srcDeleted = true;
+            try {
+                Files.move(tempPath, destPath, StandardCopyOption.REPLACE_EXISTING);
+            } catch (final IOException e) {
+                throw new IOException("Failed to replace '" + destFile + "'; the moved content is in '" + tempPath + "'", e);
+            }
+        } finally {
+            if (!srcDeleted) {
+                deleteQuietly(tempPath.toFile());
             }
         }
     }
