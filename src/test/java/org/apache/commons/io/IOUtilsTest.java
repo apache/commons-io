@@ -798,15 +798,13 @@ class IOUtilsTest {
 
     @Test
     void testConsumeReader() throws Exception {
-        final long size = (long) Integer.MAX_VALUE + (long) 1;
-        final Reader in = new NullReader(size);
-        final Writer out = NullWriter.INSTANCE;
-        // Test copy() method
-        assertEquals(-1, IOUtils.copy(in, out));
-        // reset the input
-        in.close();
-        // Test consume() method
-        assertEquals(size, IOUtils.consume(in), "consume()");
+        final long size = Integer.MAX_VALUE + 1L;
+        try (Reader in = new NullReader(size)) {
+            assertEquals(-1, IOUtils.copy(in, NullWriter.INSTANCE));
+        }
+        try (Reader in = new NullReader(size)) {
+            assertEquals(size, IOUtils.consume(in), "consume()");
+        }
     }
 
     @Test

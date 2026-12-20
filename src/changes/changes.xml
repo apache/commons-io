@@ -140,8 +140,26 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Clamp BoundedInputStream counter overflow and underflow, and prevent remaining-byte overflow after backward skips.</action>
       <action type="fix" dev="ggregory" due-to="João Victor Emmanuell, Gary Gregory">[javadoc] Fix typos (#957).</action>
       <action type="fix" dev="ggregory" due-to="Rodrigo Nascimento, Gary Gregory" issue="IO-888">Document that FileUtils.cleanDirectory(File) deletes subdirectories while PathUtils.cleanDirectory(Path) preserves them (#960).</action>
-      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">Prevent position overflow in NullReader bulk reads and skips, reject negative sizes and skip counts, and make zero skips no-ops (#958).</action>
-      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">Prevent mark-limit overflow in NullReader.reset() (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] NullReader.close() now closes the reader permanently. Subsequent reads, skips, ready(), mark(int), and reset() throw IOException.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] By default, NullReader now returns -1 on every nonempty read at EOF, including repeated reads.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] NullReader bulk reads now write NUL characters into the destination by default, replacing its previous contents in the range read.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] NullReader.read(CharBuffer) now consistently throws ReadOnlyBufferException for read-only buffers, even when empty.</action>
+      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">[Reader compliance] NullReader.skip(long) now throws IllegalArgumentException for negative counts (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">[Reader compliance] NullReader.skip(0) now returns zero on an open reader, even at EOF (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] By default, NullReader.skip(long) now returns zero for positive requests at EOF.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] When marking is disabled, NullReader.mark(int) now throws IOException (previously UnsupportedOperationException).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] When marking is disabled, NullReader.reset() now throws IOException (previously UnsupportedOperationException).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] NullReader.mark(int) now declares IOException. Callers may need to catch or declare it when recompiling.</action>
+      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">[Correctness fix] NullReader constructors now reject negative sizes with IllegalArgumentException (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">[Correctness fix] NullReader bulk reads now stop at the configured size without overflowing the position near Long.MAX_VALUE (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">[Correctness fix] NullReader.skip(long) now limits the skip to the remaining characters without overflowing the position (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">[Correctness fix] NullReader.reset() now accepts valid marks even when adding the read limit to the marked position would overflow (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] NullReader.getPosition() now returns the final position after close() (previously zero).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] Deprecate NullReader.INSTANCE in favor of new NullReader(). Closing the shared instance affects all callers.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] NullReader.ready() now returns true while characters remain.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] NullReader.read(CharBuffer) now rejects read-only buffers before consuming input on all supported JDKs.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] With throwEofException enabled, NullReader now throws EOFException on every nonempty read that starts at EOF.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] With throwEofException enabled, NullReader now throws EOFException on every positive skip that starts at EOF.</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add IOConsumer.accept(IOConsumer, T) (#846).</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add UnsynchronizedBufferedReader.unwrap() (#850).</action>
