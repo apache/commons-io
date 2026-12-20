@@ -179,8 +179,8 @@ public class BoundedReader extends ProxyReader {
      */
     @Override
     public void reset() throws IOException {
-        charsRead = markedAt;
         super.reset();
+        charsRead = markedAt == INVALID ? 0 : markedAt;
     }
 
     /**
