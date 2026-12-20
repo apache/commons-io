@@ -562,6 +562,35 @@ class BoundedReaderTest {
     }
 
     @Test
+    void testResetAfterInvalidatedMarkPreservesLimit() throws IOException {
+        try (BoundedReader reader = new BoundedReader(new BufferedReader(new StringReader("abc"), 1), 2)) {
+            reader.mark(1);
+            assertEquals(2, reader.skip(2));
+            assertThrows(IOException.class, reader::reset);
+            assertEquals(-1, reader.read());
+        }
+    }
+
+    @Test
+    void testResetBeforeMark() throws IOException {
+        try (BoundedReader reader = new BoundedReader(new StringReader("abc"), 1)) {
+            assertEquals('a', reader.read());
+            reader.reset();
+            assertEquals('a', reader.read());
+            assertEquals(-1, reader.read());
+        }
+    }
+
+    @Test
+    void testResetFailurePreservesLimit() throws IOException {
+        try (BoundedReader reader = new BoundedReader(new BufferedReader(new StringReader("abc")), 1)) {
+            assertEquals('a', reader.read());
+            assertThrows(IOException.class, reader::reset);
+            assertEquals(-1, reader.read());
+        }
+    }
+
+    @Test
     void testShortReader() throws IOException {
         try (BoundedReader mr = new BoundedReader(bufReader0, 3)) {
             mr.read();
