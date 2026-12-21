@@ -32,12 +32,16 @@ import java.util.Arrays;
 import java.util.Collection;
 
 import org.apache.commons.io.test.TestUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.SystemUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -229,6 +233,112 @@ class FilenameUtilsTest {
     }
 
     @Test
+    void testExtensionAfterGetName() {
+        final String path = "dir/a:meta.txt";
+        final String name = FilenameUtils.getName(path);
+        assertEquals("a:meta.txt", name);
+        assertEquals("txt", FilenameUtils.getExtension(name));
+        assertEquals("a:meta", FilenameUtils.getBaseName(name));
+        if (WINDOWS) {
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.getExtension(path));
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.getBaseName(path));
+        } else {
+            assertEquals("txt", FilenameUtils.getExtension(path));
+            assertEquals("a:meta", FilenameUtils.getBaseName(path));
+        }
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void testExtensionColonAsText() {
+        final String fileName = "C:foo.exe:bar.txt";
+        assertEquals("C:foo.exe:bar", FilenameUtils.getBaseName(fileName));
+        assertEquals("C:foo.exe:bar", FilenameUtils.removeExtension(fileName));
+        assertTrue(FilenameUtils.isExtension(fileName, "txt"));
+        assertTrue(FilenameUtils.isExtension(fileName, "txt", "exe"));
+        assertTrue(FilenameUtils.isExtension(fileName, Arrays.asList("txt", "exe")));
+        assertFalse(FilenameUtils.isExtension(fileName, "exe"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "C:foo.exe:bar.txt, txt", "c:foo.exe:bar.txt:$DATA, txt:$DATA", "C:foo.exe::$DATA, exe::$DATA", "C:foo:bar, ''",
+            "C:a:meta.txt, txt", "C::meta.txt, txt", ".\\a:meta.txt, txt", "dir/a:meta.txt, txt", "C:\\dir\\a:meta.txt, txt",
+            "\\\\server\\share\\a:meta.txt, txt", "1:file.txt, txt", "\u0131:file.txt, txt" })
+    void testExtensionColonInLastComponent_IO_783(final String fileName, final String extension) {
+        if (WINDOWS) {
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.indexOfExtension(fileName));
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.getExtension(fileName));
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.getBaseName(fileName));
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.removeExtension(fileName));
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.isExtension(fileName, "txt"));
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.isExtension(fileName, "txt", "exe"));
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.isExtension(fileName, Arrays.asList("txt", "exe")));
+        } else {
+            assertEquals(extension, FilenameUtils.getExtension(fileName));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "C:", "c:" })
+    void testExtensionDriveRelative_IO_783(final String drive) {
+        final String fileName = drive + "file.txt";
+        assertEquals(6, FilenameUtils.indexOfExtension(fileName));
+        assertEquals("txt", FilenameUtils.getExtension(fileName));
+        assertEquals(drive + "file", FilenameUtils.getBaseName(fileName));
+        assertEquals(drive + "file", FilenameUtils.removeExtension(fileName));
+        assertTrue(FilenameUtils.isExtension(fileName, "txt"));
+        assertTrue(FilenameUtils.isExtension(fileName, "csv", "txt"));
+        assertTrue(FilenameUtils.isExtension(fileName, Arrays.asList("csv", "txt")));
+        assertEquals("", FilenameUtils.getExtension(drive));
+        assertEquals(-1, FilenameUtils.indexOfExtension(drive + "file"));
+        assertTrue(FilenameUtils.isExtension(drive + "file", (String) null));
+        assertEquals("txt", FilenameUtils.getExtension(drive + "dir\\file.txt"));
+        assertEquals("txt", FilenameUtils.getExtension(drive + "dir/file.txt"));
+        assertEquals("profile", FilenameUtils.getExtension(drive + ".profile"));
+        assertEquals(drive, FilenameUtils.getBaseName(drive + ".profile"));
+        assertEquals("", FilenameUtils.getExtension(drive + "file."));
+        assertEquals(drive + "file", FilenameUtils.getBaseName(drive + "file."));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { " ", "\r\n" })
+    void testExtensionEmailSubject_IO_783(final String separator) {
+        final String subject = "Informational-severity alert: eDiscovery search started or exported";
+        final String path = "Top of Information Store\\Archive" + separator + subject + ".msg";
+        if (WINDOWS) {
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.indexOfExtension(path));
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.getExtension(path));
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.getBaseName(path));
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.removeExtension(path));
+            assertThrows(IllegalArgumentException.class, () -> FilenameUtils.isExtension(path, "msg"));
+        } else {
+            assertEquals(path.length() - 4, FilenameUtils.indexOfExtension(path));
+            assertEquals("msg", FilenameUtils.getExtension(path));
+            assertEquals("Archive" + separator + subject, FilenameUtils.getBaseName(path));
+            assertEquals("Top of Information Store\\Archive" + separator + subject, FilenameUtils.removeExtension(path));
+            assertTrue(FilenameUtils.isExtension(path, "msg"));
+        }
+    }
+
+    @Test
+    void testExtensionIgnoresColonInDirectory() {
+        assertEquals("txt", FilenameUtils.getExtension("dir:meta/file.txt"));
+        assertEquals("file", FilenameUtils.getBaseName("dir:meta/file.txt"));
+    }
+
+    @Test
+    void testExtensionWithLongParentPath() {
+        final String parent = "dir.ext/" + StringUtils.repeat("example/", 512);
+        final String fileName = parent + "README";
+        assertEquals(-1, FilenameUtils.indexOfExtension(fileName));
+        assertEquals("", FilenameUtils.getExtension(fileName));
+        assertEquals("README", FilenameUtils.getBaseName(fileName));
+        assertEquals(fileName, FilenameUtils.removeExtension(fileName));
+        assertEquals(parent.length(), FilenameUtils.indexOfExtension(parent + ".profile"));
+        assertEquals(fileName.length(), FilenameUtils.indexOfExtension(fileName + ".txt"));
+    }
+
+    @Test
     void testGetBaseName() {
         assertNull(FilenameUtils.getBaseName(null));
         assertEquals("noseparator", FilenameUtils.getBaseName("noseparator.inthispath"));
@@ -237,11 +347,16 @@ class FilenameUtilsTest {
         assertEquals("", FilenameUtils.getBaseName("a/b/c/"));
         assertEquals("c", FilenameUtils.getBaseName("a\\b\\c"));
         assertEquals("file.txt", FilenameUtils.getBaseName("file.txt.bak"));
+        assertEquals("file", FilenameUtils.getBaseName("dir.ext/file"));
+        assertEquals("", FilenameUtils.getBaseName("dir/.profile"));
+        assertEquals("file.tar", FilenameUtils.getBaseName("dir.ext\\sub/file.tar.gz"));
     }
 
     @Test
     void testGetBaseName_with_null_character() {
         assertThrows(IllegalArgumentException.class, () -> FilenameUtils.getBaseName("fil\u0000e.txt.bak"));
+        assertThrows(IllegalArgumentException.class, () -> FilenameUtils.getBaseName("dir\u0000/file.txt"));
+        assertThrows(IllegalArgumentException.class, () -> FilenameUtils.getBaseName("dir/file.tx\u0000t"));
     }
 
     @Test
