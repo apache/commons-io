@@ -174,7 +174,14 @@ class UnsynchronizedByteArrayInputStreamTest {
             assertEquals(5, is.read());
             assertEquals(2, is.skip(2));
             assertArrayEquals(new byte[] { 8, 9 }, IOUtils.toByteArray(is));
-            assertEquals(IOUtils.EOF, is.read());
+            assertEquals(END_OF_STREAM, is.read());
+            is.reset();
+            assertEquals(5, is.available());
+            assertArrayEquals(new byte[] { 5, 6, 7, 8, 9 }, IOUtils.toByteArray(is));
+            is.reset();
+            assertEquals(5, is.skip(Long.MAX_VALUE));
+            assertEquals(0, is.available());
+            assertEquals(END_OF_STREAM, is.read());
         }
         try (UnsynchronizedByteArrayInputStream is = newStream(data, 1, Integer.MAX_VALUE)) {
             assertEquals(9, is.available());
@@ -187,15 +194,15 @@ class UnsynchronizedByteArrayInputStreamTest {
         }
         try (UnsynchronizedByteArrayInputStream is = newStream(data, data.length, Integer.MAX_VALUE)) {
             assertEquals(0, is.available());
-            assertEquals(IOUtils.EOF, is.read());
+            assertEquals(END_OF_STREAM, is.read());
         }
         try (UnsynchronizedByteArrayInputStream is = newStream(data, Integer.MAX_VALUE, Integer.MAX_VALUE)) {
             assertEquals(0, is.available());
-            assertEquals(IOUtils.EOF, is.read());
+            assertEquals(END_OF_STREAM, is.read());
         }
         try (UnsynchronizedByteArrayInputStream is = newStream(IOUtils.EMPTY_BYTE_ARRAY, 5, Integer.MAX_VALUE)) {
             assertEquals(0, is.available());
-            assertEquals(IOUtils.EOF, is.read());
+            assertEquals(END_OF_STREAM, is.read());
         }
     }
 
