@@ -163,11 +163,13 @@ public class RandomAccessFileInputStream extends AbstractInputStream {
 
     /**
      * Gets an estimate of the number of bytes that can be read (or skipped over) from this input stream.
+     *
      * <p>
-     * If there are more than {@link Integer#MAX_VALUE} bytes available, return {@link Integer#MAX_VALUE}.
+     * Returns {@link Integer#MAX_VALUE} if more than that many bytes are available.
+     * Returns {@code 0} if this stream is closed or the file pointer is at or beyond the end of the file.
      * </p>
      *
-     * @return An estimate of the number of bytes that can be read.
+     * @return A nonnegative estimate of the number of bytes that can be read.
      * @throws IOException If an I/O error occurs.
      */
     @Override
@@ -178,11 +180,15 @@ public class RandomAccessFileInputStream extends AbstractInputStream {
     /**
      * Gets the number of bytes that can be read (or skipped over) from this input stream.
      *
-     * @return The number of bytes that can be read.
+     * <p>
+     * Returns {@code 0} if this stream is closed or the file pointer is at or beyond the end of the file.
+     * </p>
+     *
+     * @return The nonnegative number of bytes that can be read.
      * @throws IOException If an I/O error occurs.
      */
     public long availableLong() throws IOException {
-        return isClosed() ? 0 : randomAccessFile.length() - randomAccessFile.getFilePointer();
+        return isClosed() ? 0 : Math.max(0, randomAccessFile.length() - randomAccessFile.getFilePointer());
     }
 
     @Override

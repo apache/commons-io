@@ -38,7 +38,8 @@ import java.util.stream.Stream;
  * {@link File#File(java.io.File, String) File(File,String)}.
  * </p>
  * <p>
- * Most methods in this class are designed to work the same on both Unix and Windows. Those that don't include 'System', 'Unix', or 'Windows' in their name.
+ * Most methods in this class are designed to work the same on both Unix and Windows. Some methods depend on the host operating system. For example,
+ * the extension methods reject NTFS alternate data stream names on Windows. See {@link #getExtension(String)}.
  * </p>
  * <p>
  * Most methods recognize both separators (forward and backslashes), and both sets of prefixes. See the Javadoc of each method for details.
@@ -158,11 +159,6 @@ public class FilenameUtils {
      * The system separator character.
      */
     private static final char SYSTEM_NAME_SEPARATOR = File.separatorChar;
-
-    /**
-     * The separator character that is the opposite of the system separator.
-     */
-    private static final char OTHER_SEPARATOR = flipSeparator(SYSTEM_NAME_SEPARATOR);
 
     private static final Pattern IPV4_PATTERN = Pattern.compile("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$");
 
@@ -540,60 +536,47 @@ public class FilenameUtils {
     }
 
     /**
-     * Special handling for NTFS ADS: Don't accept colon in the file name.
+     * Gets the last path component without its extension.
      *
-     * @param fileName A file name.
-     * @return ADS offsets.
-     */
-    private static int getAdsCriticalOffset(final String fileName) {
-        // Step 1: Remove leading path segments.
-        final int offset1 = fileName.lastIndexOf(SYSTEM_NAME_SEPARATOR);
-        final int offset2 = fileName.lastIndexOf(OTHER_SEPARATOR);
-        if (offset1 == -1) {
-            if (offset2 == -1) {
-                return 0;
-            }
-            return offset2 + 1;
-        }
-        if (offset2 == -1) {
-            return offset1 + 1;
-        }
-        return Math.max(offset1, offset2) + 1;
-    }
-
-    /**
-     * Gets the base name, minus the full path and extension, from a full file name.
      * <p>
-     * This method will handle a path in either Unix or Windows format. The text after the last forward or backslash and before the last period is returned.
+     * The last component starts after the last slash or backslash. If there is no separator, the result retains any leading drive designator.
+     * The last period in this component and the text after it are removed.
      * </p>
      *
      * <pre>
-     * a/b/c.txt --&gt; c
-     * a\b\c.txt --&gt; c
+     * a/b/c.txt     --&gt; c
+     * a\b\c.txt     --&gt; c
      * a/b/c.foo.txt --&gt; c.foo
-     * a.txt     --&gt; a
-     * a/b/c     --&gt; c
-     * a/b/c/    --&gt; ""
+     * a.txt         --&gt; a
+     * C:file.txt    --&gt; C:file
+     * a/b/c         --&gt; c
+     * a/b/c/        --&gt; ""
      * </pre>
      * <p>
-     * The output will be the same irrespective of the machine that the code is running on, with the exception of a possible {@link IllegalArgumentException} on
-     * Windows (see below).
+     * On Windows, a drive designator must start the path. For example, {@code "a:meta.txt"} returns {@code "a:meta"}, while {@code ".\a:meta.txt"}
+     * identifies an alternate data stream and causes an {@link IllegalArgumentException}.
      * </p>
      *
      * @param fileName The file name, null returns null.
-     * @return The name of the file without the path, or an empty string if none exists.
-     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}), or, on Windows only, its last path component contains a
-     *                                  colon, for example {@code "foo.exe:bar.txt"} or {@code "C:report.txt"}.
+     * @return The base name, an empty string if none exists, or {@code null} if the file name is {@code null}.
+     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}) or, on Windows, if the last path component contains a
+     *                                  colon other than the one in a leading drive designator.
      * @see #getExtension(String)
      */
     public static String getBaseName(final String fileName) {
-        return removeExtension(getName(fileName));
+        if (fileName == null) {
+            return null;
+        }
+        requireNonNullChars(fileName);
+        final int lastSeparator = indexOfLastSeparator(fileName);
+        final int extension = indexOfExtension(fileName, lastSeparator);
+        return fileName.substring(lastSeparator + 1, extension == NOT_FOUND ? fileName.length() : extension);
     }
 
     /**
      * Gets the extension of a file name.
      * <p>
-     * This method returns the textual part of the file name after the last period. There must be no directory separator after the period.
+     * This method returns the text after the last period if no slash or backslash follows it.
      * </p>
      *
      * <pre>
@@ -603,13 +586,22 @@ public class FilenameUtils {
      * a/b/c        --&gt; ""
      * </pre>
      * <p>
-     * The output will be the same irrespective of the machine that the code is running on, with the exception of a possible {@link IllegalArgumentException} on
-     * Windows (see below).
-     * </p>
-     * <p>
      * On Windows, names like {@code "foo.exe:bar.txt"} identify an alternate data stream ({@code bar.txt}) on the file {@code foo.exe}. Before Commons IO 2.7,
      * this method returned {@code "txt"} for that name on Windows. Commons IO 2.7 and later throw an {@link IllegalArgumentException} on Windows instead.
      * On other operating systems, this method continues to treat the name as text and returns {@code "txt"}.
+     * </p>
+     *
+     * <p>
+     * Since 2.23.0, this method accepts drive-relative paths without a directory separator on Windows. A drive designator consists of an ASCII letter
+     * followed by a colon at the start of the path. For example, {@code "C:file.txt"} and {@code "a:meta.txt"} return {@code "txt"}.
+     * The names {@code ".\a:meta.txt"} and {@code "C:foo.exe:bar.txt"} still cause an {@link IllegalArgumentException} because the last path component
+     * contains a stream separator.
+     * </p>
+     *
+     * <p>
+     * Pass the original path when checking for stream separators on Windows. For example, {@code getExtension("dir/a:meta.txt")} throws
+     * {@link IllegalArgumentException}, but {@code getExtension(getName("dir/a:meta.txt"))} returns {@code "txt"}. Removing the directory leaves
+     * {@code "a:meta.txt"}, which starts with a drive designator.
      * </p>
      *
      * <p>
@@ -619,8 +611,7 @@ public class FilenameUtils {
      *
      * @param fileName The file name to retrieve the extension of.
      * @return The extension of the file or an empty string if none exists or {@code null} if the file name is {@code null}.
-     * @throws IllegalArgumentException <strong>Windows only:</strong> the last path component contains a colon, for example {@code "foo.exe:bar.txt"} or
-     *                                  {@code "C:report.txt"}.
+     * @throws IllegalArgumentException on Windows if the last path component contains a colon other than the one in a leading drive designator.
      */
     public static String getExtension(final String fileName) throws IllegalArgumentException {
         if (fileName == null) {
@@ -711,7 +702,8 @@ public class FilenameUtils {
      * a/b/c/    --&gt; ""
      * </pre>
      * <p>
-     * The output will be the same irrespective of the machine that the code is running on.
+     * The result is the same on all platforms. On Windows, passing the result to {@link #getExtension(String)} can change how a colon is interpreted.
+     * For example, this method turns {@code "dir/a:meta.txt"} into the drive-relative path {@code "a:meta.txt"}.
      * </p>
      *
      * @param fileName The file name, null returns null.
@@ -934,14 +926,24 @@ public class FilenameUtils {
     }
 
     /**
-     * Returns the index of the last extension separator character, which is a period.
+     * Tests whether a path starts with an ASCII drive letter followed by a colon.
+     *
+     * @param fileName The file name to check.
+     * @return Whether the path starts with a drive designator.
+     */
+    private static boolean hasDrivePrefix(final String fileName) {
+        if (fileName.length() < 2 || fileName.charAt(1) != ':') {
+            return false;
+        }
+        final char letter = fileName.charAt(0);
+        return letter >= 'A' && letter <= 'Z' || letter >= 'a' && letter <= 'z';
+    }
+
+    /**
+     * Returns the index of the last period in the final path component.
+     *
      * <p>
-     * This method also checks that there is no directory separator after the last period. To do this it uses {@link #indexOfLastSeparator(String)} which will
-     * handle a file in either Unix or Windows format.
-     * </p>
-     * <p>
-     * The output will be the same irrespective of the machine that the code is running on, with the exception of a possible {@link IllegalArgumentException} on
-     * Windows (see below).
+     * Both slashes and backslashes separate path components. The index is relative to the start of the supplied string.
      * </p>
      * <p>
      * On Windows, names like {@code "foo.exe:bar.txt"} identify an alternate data stream ({@code bar.txt}) on the file {@code foo.exe}. Before Commons IO 2.7,
@@ -949,25 +951,42 @@ public class FilenameUtils {
      * On other operating systems, this method continues to treat the name as text and returns {@code 11}.
      * </p>
      *
-     * @param fileName The file name to find the last extension separator in, null returns -1.
-     * @return The index of the last extension separator character, or -1 if there is no such character.
-     * @throws IllegalArgumentException <strong>Windows only:</strong> the last path component contains a colon, for example {@code "foo.exe:bar.txt"} or
-     *                                  {@code "C:report.txt"}.
+     * <p>
+     * Since 2.23.0, this method accepts drive-relative paths without a directory separator on Windows. For example, {@code "C:file.txt"} returns {@code 6}.
+     * The colon check applies only to the last path component. It ignores the colon in a leading drive designator, but {@code ".\a:meta.txt"}
+     * still causes an {@link IllegalArgumentException}. Pass the original path to preserve this distinction, as described in {@link #getExtension(String)}.
+     * </p>
+     *
+     * @param fileName The file name to query.
+     * @return The index of the last period in the final component, or {@code -1} if absent or the file name is {@code null}.
+     * @throws IllegalArgumentException on Windows if the last path component contains a colon other than the one in a leading drive designator.
+     * @see #getExtension(String)
      */
     public static int indexOfExtension(final String fileName) throws IllegalArgumentException {
-        if (fileName == null) {
-            return NOT_FOUND;
-        }
+        return fileName == null ? NOT_FOUND : indexOfExtension(fileName, indexOfLastSeparator(fileName));
+    }
+
+    /**
+     * Searches only the last component for an extension separator. The original path distinguishes a drive designator from a stream separator.
+     *
+     * @param fileName The non-null file name.
+     * @param lastSeparator The index of the last directory separator, or -1 if absent.
+     * @return The extension separator index, or -1 if absent.
+     * @throws IllegalArgumentException on Windows if the last path component contains a colon other than the one in a leading drive designator.
+     */
+    private static int indexOfExtension(final String fileName, final int lastSeparator) {
         if (isSystemWindows()) {
-            // Special handling for NTFS ADS: Don't accept colon in the file name.
-            final int offset = fileName.indexOf(':', getAdsCriticalOffset(fileName));
-            if (offset != -1) {
+            final int start = lastSeparator == NOT_FOUND && hasDrivePrefix(fileName) ? 2 : lastSeparator + 1;
+            if (fileName.indexOf(':', start) != NOT_FOUND) {
                 throw new IllegalArgumentException("NTFS ADS separator (':') in file name is forbidden.");
             }
         }
-        final int extensionPos = fileName.lastIndexOf(EXTENSION_SEPARATOR);
-        final int lastSeparator = indexOfLastSeparator(fileName);
-        return lastSeparator > extensionPos ? NOT_FOUND : extensionPos;
+        for (int i = fileName.length() - 1; i > lastSeparator; i--) {
+            if (fileName.charAt(i) == EXTENSION_SEPARATOR) {
+                return i;
+            }
+        }
+        return NOT_FOUND;
     }
 
     /**
@@ -1005,8 +1024,8 @@ public class FilenameUtils {
      * @param fileName   The file name, null returns false.
      * @param extensions The extensions to check for, null checks for no extension.
      * @return true if the file name is one of the extensions.
-     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}), or, on Windows only, its last path component contains a
-     *                                  colon, for example {@code "foo.exe:bar.txt"} or {@code "C:report.txt"}.
+     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}) or, on Windows, if the last path component contains a
+     *                                  colon other than the one in a leading drive designator.
      * @see #getExtension(String)
      */
     public static boolean isExtension(final String fileName, final Collection<String> extensions) {
@@ -1030,8 +1049,8 @@ public class FilenameUtils {
      * @param fileName  The file name, null returns false.
      * @param extension The extension to check for, null or empty checks for no extension.
      * @return true if the file name has the specified extension.
-     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}), or, on Windows only, its last path component contains a
-     *                                  colon, for example {@code "foo.exe:bar.txt"} or {@code "C:report.txt"}.
+     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}) or, on Windows, if the last path component contains a
+     *                                  colon other than the one in a leading drive designator.
      * @see #getExtension(String)
      */
     public static boolean isExtension(final String fileName, final String extension) {
@@ -1055,8 +1074,8 @@ public class FilenameUtils {
      * @param fileName   The file name, null returns false.
      * @param extensions The extensions to check for, null checks for no extension.
      * @return true if the file name is one of the extensions.
-     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}), or, on Windows only, its last path component contains a
-     *                                  colon, for example {@code "foo.exe:bar.txt"} or {@code "C:report.txt"}.
+     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}) or, on Windows, if the last path component contains a
+     *                                  colon other than the one in a leading drive designator.
      * @see #getExtension(String)
      */
     public static boolean isExtension(final String fileName, final String... extensions) {
@@ -1415,9 +1434,10 @@ public class FilenameUtils {
     }
 
     /**
-     * Removes the extension from a fileName.
+     * Removes the extension from a file name.
      * <p>
-     * This method returns the textual part of the file name before the last period. There must be no directory separator after the period.
+     * This method removes the last period and the text after it if no slash or backslash follows the period. It preserves the directory path and
+     * any leading drive designator.
      * </p>
      *
      * <pre>
@@ -1425,6 +1445,7 @@ public class FilenameUtils {
      * .txt       --&gt; "" (empty string)
      * a\b\c.jpg  --&gt; a\b\c
      * /a/b/c.jpg --&gt; /a/b/c
+     * C:file.txt --&gt; C:file
      * a\b\c      --&gt; a\b\c
      * a.b\c      --&gt; a.b\c
      * </pre>
@@ -1435,8 +1456,8 @@ public class FilenameUtils {
      *
      * @param fileName The file name, null returns null.
      * @return The file name minus the extension.
-     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}), or, on Windows only, its last path component contains a
-     *                                  colon, for example {@code "foo.exe:bar.txt"} or {@code "C:report.txt"}.
+     * @throws IllegalArgumentException if the file name contains the null character ({@code U+0000}) or, on Windows, if the last path component contains a
+     *                                  colon other than the one in a leading drive designator.
      * @see #getExtension(String)
      */
     public static String removeExtension(final String fileName) {

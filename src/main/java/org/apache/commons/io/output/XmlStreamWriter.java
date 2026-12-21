@@ -33,6 +33,7 @@ import java.util.regex.Matcher;
 import org.apache.commons.io.Charsets;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.build.AbstractStreamBuilder;
+import org.apache.commons.io.function.IORunnable;
 import org.apache.commons.io.input.XmlStreamReader;
 
 /**
@@ -197,17 +198,23 @@ public class XmlStreamWriter extends Writer {
     }
 
     /**
-     * Closes the underlying writer.
+     * Writes any buffered XML declaration and closes the underlying writer.
+     * <p>
+     * Attempts to close the writer even if writing fails, or the underlying output stream if the writer could not be initialized.
+     * The first failure is propagated, with any distinct closing failure suppressed. A failure may leave incomplete or corrupted output.
+     * </p>
      *
-     * @throws IOException Thrown if an error occurs closing the underlying writer.
+     * @throws IOException if writing buffered content or closing the underlying writer fails.
      */
     @Override
     public void close() throws IOException {
-        if (writer == null) {
-            charset = defaultCharset;
-            writer = new OutputStreamWriter(out, charset);
-            writer.write(prologWriter.toString());
-        }
+        IORunnable.run(() -> {
+            if (writer == null) {
+                charset = defaultCharset;
+                writer = new OutputStreamWriter(out, charset);
+                writer.write(prologWriter.toString());
+            }
+        }, ignored -> IOUtils.close(writer != null ? writer : out));
         writer.close();
     }
 

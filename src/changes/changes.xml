@@ -123,6 +123,46 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Ryan Kurtz, Gary Gregory">[javadoc] Clarify FileSystem.normalizeSeparators() (#945).</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Replace test TempDirectory helper with JUnit @TempDir (#946).</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Replace TempFile test helper with JUnit @TempDir (#947).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">IOUtils.closeQuietlySuppress() now suppresses closing errors and avoids self-suppression, preserving the original throwable.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve flush failures in ThresholdingOutputStream.close() while still attempting to close the underlying stream.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Close the underlying writer when decoding or writing buffered content fails in WriterOutputStream.close().</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Close remaining readers after a reader fails to close in SequenceReader.close(), preserving the first failure.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Close the underlying resource when writing the buffered XML declaration fails in XmlStreamWriter.close().</action>
+      <action type="fix" dev="ggregory" due-to="Kartik Gupta, Gary Gregory">Fix BoundedReader bulk reads bypassing the character limit (#951).</action>
+      <action type="fix" dev="ggregory" due-to="BUE, Gary Gregory" issue="IO-896">RandomAccessFileInputStream availability methods now return zero when the file pointer is beyond EOF (#954).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Prevent integer overflow in UnsynchronizedBufferedInputStream.available().</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">CircularInputStream.available() now reports the remaining finite count and returns zero at EOF.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Prevent BufferedFileChannelInputStream.skip(long) from moving backward when the channel position is beyond EOF.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Prevent negative skips in MemoryMappedFileInputStream after file truncation.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">BoundedInputStream.skip(long) now returns zero when the maximum count has been reached or exceeded.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Prevent position overflow in NullInputStream bulk reads and skips, reject negative sizes, and make non-positive skips no-ops.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Prevent mark-limit overflow in NullInputStream.reset().</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Clamp BoundedInputStream counter overflow and underflow, and prevent remaining-byte overflow after backward skips.</action>
+      <action type="fix" dev="ggregory" due-to="João Victor Emmanuell, Gary Gregory">[javadoc] Fix typos (#957).</action>
+      <action type="fix" dev="ggregory" due-to="Rodrigo Nascimento, Gary Gregory" issue="IO-888">Document that FileUtils.cleanDirectory(File) deletes subdirectories while PathUtils.cleanDirectory(Path) preserves them (#960).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] NullReader.close() now closes the reader permanently. Subsequent reads, skips, ready(), mark(int), and reset() throw IOException.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] By default, NullReader now returns -1 on every nonempty read at EOF, including repeated reads.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] NullReader bulk reads now write NUL characters into the destination by default, replacing its previous contents in the range read.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] NullReader.read(CharBuffer) now consistently throws ReadOnlyBufferException for read-only buffers, even when empty.</action>
+      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">[Reader compliance] NullReader.skip(long) now throws IllegalArgumentException for negative counts (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">[Reader compliance] NullReader.skip(0) now returns zero on an open reader, even at EOF (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] By default, NullReader.skip(long) now returns zero for positive requests at EOF.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] When marking is disabled, NullReader.mark(int) now throws IOException (previously UnsupportedOperationException).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] When marking is disabled, NullReader.reset() now throws IOException (previously UnsupportedOperationException).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Reader compliance] NullReader.mark(int) now declares IOException. Callers may need to catch or declare it when recompiling.</action>
+      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">[Correctness fix] NullReader constructors now reject negative sizes with IllegalArgumentException (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">[Correctness fix] NullReader bulk reads now stop at the configured size without overflowing the position near Long.MAX_VALUE (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">[Correctness fix] NullReader.skip(long) now limits the skip to the remaining characters without overflowing the position (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Inf1mum, Gary Gregory">[Correctness fix] NullReader.reset() now accepts valid marks even when adding the read limit to the marked position would overflow (#958).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] NullReader.getPosition() now returns the final position after close() (previously zero).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] Deprecate NullReader.INSTANCE in favor of new NullReader(). Closing the shared instance affects all callers.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] NullReader.ready() now returns true while characters remain.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] NullReader.read(CharBuffer) now rejects read-only buffers before consuming input on all supported JDKs.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] With throwEofException enabled, NullReader now throws EOFException on every nonempty read that starts at EOF.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] With throwEofException enabled, NullReader now throws EOFException on every positive skip that starts at EOF.</action>
+      <action type="fix" dev="ggregory" due-to="Rodrigo Nascimento, Gary Gregory" issue="IO-783">On Windows, FilenameUtils extension methods now accept drive-relative paths such as C:file.txt. Only the leading drive designator is exempt from the NTFS stream check. Other colons in the final path component, including the one in the reported email subject, still cause IllegalArgumentException (#961).</action>
+      <action type="fix" dev="ggregory" due-to="Carson Xia, Gary Gregory">Fix BoundedReader.reset() character count handling (#965).</action>
+      <action type="fix" dev="ggregory" due-to="PJ Fanning, Gary Gregory" issue="IO-897">Fix integer overflow in UnsynchronizedByteArrayInputStream when offset + length exceeds Integer.MAX_VALUE (#966).</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add IOConsumer.accept(IOConsumer, T) (#846).</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add UnsynchronizedBufferedReader.unwrap() (#850).</action>
@@ -143,8 +183,10 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add NotFileFilter.getFileFilter().</action>
       <action type="add" dev="ggregory" due-to="Ilya Basin, Kyon, Gary Gregory" issue="IO-889">Add Tailer.awaitTermination(Duration) to wait for reader cleanup after requesting a stop (#889).</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add TempFiles.createOwnerOnly(String, String) with owner-only POSIX permissions, Windows ACLs, and native macOS ACL handling.</action>
+      <action type="add" dev="ggregory" due-to="Gary Gregory">Add IORunnable.run(IORunnable, IOConsumer) to preserve an operation's failure while handling cleanup failures, and reuse it in stream and reader cleanup.</action>
+      <action type="add" dev="ggregory" due-to="Rodrigo Nascimento, Gary Gregory" issue="IO-415">Support StandardCopyOption.REPLACE_EXISTING in FileUtils.moveFile(File, File, CopyOption...) (#959).</action>
       <!-- UPDATE -->
-      <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 98 to 107 (#849).</action>
+      <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 98 to 108 (#849).</action>
       <action type="update" dev="ggregory" due-to="Gary Gregory">[test] Bump commons-codec:commons-codec from 1.21.0 to 1.23.0.</action>
       <action type="update" dev="ggregory" due-to="Gary Gregory, Dependabot">[test] Bump commons.bytebuddy.version from 1.18.8 to 1.18.17 (#935).</action>
       <action type="update" dev="ggregory" due-to="Gary Gregory">[test] Bump commons-lang3 from 3.20.0 to 3.22.0.</action>

@@ -34,6 +34,7 @@ import org.apache.commons.io.Charsets;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.build.AbstractStreamBuilder;
 import org.apache.commons.io.charset.CharsetDecoders;
+import org.apache.commons.io.function.IORunnable;
 
 /**
  * {@link OutputStream} implementation that transforms a byte stream to a character stream using a specified charset encoding and writes the resulting stream to
@@ -367,15 +368,20 @@ public class WriterOutputStream extends OutputStream {
     }
 
     /**
-     * Close the stream. Any remaining content accumulated in the output buffer will be written to the underlying {@link Writer}. After that
-     * {@link Writer#close()} will be called.
+     * Closes the stream after decoding and writing any remaining buffered content to the underlying {@link Writer}.
+     * <p>
+     * Attempts to close the writer even if decoding or writing fails. The first failure is propagated, with any distinct closing failure suppressed.
+     * A failure may leave incomplete or corrupted output.
+     * </p>
      *
      * @throws IOException Thrown if an I/O error occurs.
      */
     @Override
     public void close() throws IOException {
-        processInput(true);
-        flushOutput();
+        IORunnable.run(() -> {
+            processInput(true);
+            flushOutput();
+        }, ignored -> IOUtils.close(writer));
         writer.close();
     }
 

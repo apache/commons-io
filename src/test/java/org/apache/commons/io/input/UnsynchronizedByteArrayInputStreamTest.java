@@ -163,6 +163,62 @@ class UnsynchronizedByteArrayInputStreamTest {
         assertEquals(1, is.available());
     }
 
+    /**
+     * Tests IO-897: {@code offset + length} must not overflow.
+     */
+    @Test
+    void testConstructor3LengthOverflow() throws IOException {
+        final byte[] data = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        try (UnsynchronizedByteArrayInputStream is = newStream(data, 5, Integer.MAX_VALUE)) {
+            assertEquals(5, is.available());
+            assertEquals(5, is.read());
+            assertEquals(2, is.skip(2));
+            assertArrayEquals(new byte[] { 8, 9 }, IOUtils.toByteArray(is));
+            assertEquals(END_OF_STREAM, is.read());
+            is.reset();
+            assertEquals(5, is.available());
+            assertArrayEquals(new byte[] { 5, 6, 7, 8, 9 }, IOUtils.toByteArray(is));
+            is.reset();
+            assertEquals(5, is.skip(Long.MAX_VALUE));
+            assertEquals(0, is.available());
+            assertEquals(END_OF_STREAM, is.read());
+        }
+        try (UnsynchronizedByteArrayInputStream is = newStream(data, 1, Integer.MAX_VALUE)) {
+            assertEquals(9, is.available());
+        }
+        try (UnsynchronizedByteArrayInputStream is = newStream(data, 5, Integer.MAX_VALUE - 5)) {
+            assertEquals(5, is.available());
+        }
+        try (UnsynchronizedByteArrayInputStream is = newStream(data, 5, Integer.MAX_VALUE - 4)) {
+            assertEquals(5, is.available());
+        }
+        try (UnsynchronizedByteArrayInputStream is = newStream(data, data.length, Integer.MAX_VALUE)) {
+            assertEquals(0, is.available());
+            assertEquals(END_OF_STREAM, is.read());
+        }
+        try (UnsynchronizedByteArrayInputStream is = newStream(data, Integer.MAX_VALUE, Integer.MAX_VALUE)) {
+            assertEquals(0, is.available());
+            assertEquals(END_OF_STREAM, is.read());
+        }
+        try (UnsynchronizedByteArrayInputStream is = newStream(IOUtils.EMPTY_BYTE_ARRAY, 5, Integer.MAX_VALUE)) {
+            assertEquals(0, is.available());
+            assertEquals(END_OF_STREAM, is.read());
+        }
+    }
+
+    /**
+     * Tests IO-897: {@code offset + length} must not overflow.
+     */
+    @Test
+    @SuppressWarnings("deprecation")
+    void testConstructor3LengthOverflowDeprecated() throws IOException {
+        final byte[] data = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        try (UnsynchronizedByteArrayInputStream is = new UnsynchronizedByteArrayInputStream(data, 5, Integer.MAX_VALUE)) {
+            assertEquals(5, is.available());
+            assertArrayEquals(new byte[] { 5, 6, 7, 8, 9 }, IOUtils.toByteArray(is));
+        }
+    }
+
     @Test
     void testInvalidConstructor2OffsetUnder() {
         assertThrows(IllegalArgumentException.class, () -> newStream(IOUtils.EMPTY_BYTE_ARRAY, -1));

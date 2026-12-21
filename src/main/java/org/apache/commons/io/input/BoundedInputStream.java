@@ -295,6 +295,20 @@ public class BoundedInputStream extends ProxyInputStream {
         return new Builder();
     }
 
+    /**
+     * Gets the remaining allowance without overflowing when the count is negative after a backward skip.
+     *
+     * @param maxCount The non-negative maximum count.
+     * @param count The current count.
+     * @return The remaining allowance, clamped to the range from zero to {@link Long#MAX_VALUE}.
+     */
+    private static long getRemaining(final long maxCount, final long count) {
+        if (count < 0 && maxCount > Long.MAX_VALUE + count) {
+            return Long.MAX_VALUE;
+        }
+        return Math.max(0, maxCount - count);
+    }
+
     /** The current count of bytes counted. */
     private long count;
 
@@ -358,16 +372,31 @@ public class BoundedInputStream extends ProxyInputStream {
     }
 
     /**
-     * Adds the number of read bytes to the count.
+     * Adds to the count, clamping an unrepresentable result to the corresponding {@code long} limit.
+     *
+     * @param n The number of bytes read or skipped; negative for a backward skip.
+     */
+    private void addCount(final long n) {
+        if (n > 0 && count > Long.MAX_VALUE - n) {
+            count = Long.MAX_VALUE;
+        } else if (n < 0 && count < Long.MIN_VALUE - n) {
+            count = Long.MIN_VALUE;
+        } else {
+            count += n;
+        }
+    }
+
+    /**
+     * Adds the number of read bytes to the count, clamping overflow as described by {@link #getCount()}.
      *
      * @param n number of bytes read, or -1 if no more bytes are available.
-     * @throws IOException Not thrown here but subclasses may throw.
+     * @throws IOException If the configured after-read consumer throws an I/O error.
      * @since 2.0
      */
     @Override
     protected synchronized void afterRead(final int n) throws IOException {
         if (n != EOF) {
-            count += n;
+            addCount(n);
         }
         super.afterRead(n);
     }
@@ -392,9 +421,18 @@ public class BoundedInputStream extends ProxyInputStream {
     }
 
     /**
-     * Gets the count of bytes read.
+     * Gets the count of bytes read and skipped.
      *
-     * @return The count of bytes read.
+     * <p>
+     * Each count update is clamped to {@link Long#MIN_VALUE} or {@link Long#MAX_VALUE} if its result cannot be represented as a {@code long}.
+     * Subsequent updates apply to the clamped value. Clamping the count does not end an unbounded stream.
+     * </p>
+     *
+     * <p>
+     * A delegate that supports backward skips can decrease the count, including below zero. Calling {@link #reset()} restores the marked count.
+     * </p>
+     *
+     * @return The count of bytes read and skipped, clamped on each update to the {@code long} range.
      * @since 2.12.0
      */
     public synchronized long getCount() {
@@ -432,13 +470,13 @@ public class BoundedInputStream extends ProxyInputStream {
      * {@code BoundedInputStream}.
      * </p>
      *
-     * @return The number of bytes remaining to read before the maximum is reached,
+     * @return The number of bytes remaining to read before the maximum is reached, capped at {@link Long#MAX_VALUE},
      *         or {@link Long#MAX_VALUE} if no bound is set.
      * @since 2.16.0
      */
     public long getRemaining() {
         final long maxCount = getMaxCount();
-        return maxCount == EOF ? Long.MAX_VALUE : Math.max(0, maxCount - getCount());
+        return maxCount == EOF ? Long.MAX_VALUE : getRemaining(maxCount, getCount());
     }
 
     private boolean isMaxCount() {
@@ -563,28 +601,39 @@ public class BoundedInputStream extends ProxyInputStream {
     /**
      * Invokes the delegate's {@link InputStream#skip(long)} method.
      *
+     * <p>
+     * Returns {@code 0} without invoking the delegate if the maximum count has already been reached or exceeded.
+     * </p>
+     *
+     * <p>
+     * The actual number of bytes skipped is added to the count, clamping overflow as described by {@link #getCount()}.
+     * </p>
+     *
      * @param n The number of bytes to skip.
      * @return The actual number of bytes skipped.
      * @throws IOException Thrown if an I/O error occurs.
      */
     @Override
     public synchronized long skip(final long n) throws IOException {
+        if (isMaxCount()) {
+            return 0;
+        }
         final long skip = super.skip(toReadLen(n));
-        count += skip;
+        addCount(skip);
         return skip;
     }
 
     /**
      * Converts a request to read {@code len} bytes to a lower count if reading would put us over the limit.
      * <p>
-     * If a {@code maxCount} is not set, then return max{@code maxCount}.
+     * If {@code maxCount} is not set, returns the requested count unchanged.
      * </p>
      *
      * @param len The requested byte count.
      * @return How many bytes to actually attempt to read.
      */
     private long toReadLen(final long len) {
-        return maxCount >= 0 ? Math.min(len, maxCount - getCount()) : len;
+        return maxCount >= 0 ? Math.min(len, getRemaining(maxCount, getCount())) : len;
     }
 
     /**

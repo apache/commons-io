@@ -27,9 +27,13 @@ import static org.mockito.Mockito.never;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.RandomUtils;
@@ -37,6 +41,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
@@ -239,6 +244,87 @@ class MemoryMappedFileInputStreamTest {
     }
 
     @Test
+    void testSkipAfterFileRegrowth() throws IOException {
+        final Path path = createTestFile(4);
+        try (FileChannel writer = FileChannel.open(path, StandardOpenOption.WRITE);
+             InputStream input = newInputStream(path, 2)) {
+            // Skip to EOF without creating a mapping, so truncation is supported on all platforms.
+            assertEquals(4, input.skip(4));
+            writer.truncate(1);
+            assertEquals(0, input.skip(1));
+            writer.position(4);
+            writer.write(ByteBuffer.wrap(new byte[] {11, 12}));
+            assertEquals(11, input.read());
+            assertEquals(12, input.read());
+            assertEquals(0, input.available());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "0, 1",
+        "1, 1",
+        "7, 1",
+        "8, 1",
+        "0, 9223372036854775807",
+        "1, 9223372036854775807",
+        "1, 0",
+        "1, -1",
+        "1, -9223372036854775808"
+    })
+    void testSkipAfterTruncation(final int newLength, final long request) throws IOException {
+        final Path path = createTestFile(8);
+        try (FileChannel writer = FileChannel.open(path, StandardOpenOption.WRITE);
+             InputStream input = newInputStream(path, 2)) {
+            // No mapped buffer is created before truncating the file.
+            assertEquals(8, input.skip(8));
+            writer.truncate(newLength);
+            assertEquals(0, input.skip(request));
+            assertEquals(0, input.skip(1));
+            assertEquals(0, input.available());
+            assertEquals(-1, input.read());
+            assertEquals(newLength, writer.size());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {Long.MIN_VALUE, -1, 0, 1, 3, 4, Long.MAX_VALUE})
+    void testSkipAfterTruncationWithBufferedBytes(final long request) throws IOException {
+        final Path path = Files.write(tempDir.resolve("buffered.bin"), new byte[] {1, 2, 3, 4, 5, 6});
+        final FileChannel channel = Mockito.mock(FileChannel.class);
+        try (FileChannel actualChannel = FileChannel.open(path, StandardOpenOption.READ);
+             MockedStatic<FileChannel> channels = Mockito.mockStatic(FileChannel.class)) {
+            final List<ByteBuffer> mappings = new ArrayList<>();
+            // Simulate truncation through size(), leaving the actual mappings accessible on every platform.
+            channels.when(() -> FileChannel.open(path, StandardOpenOption.READ)).thenReturn(channel);
+            Mockito.when(channel.size()).thenReturn(6L);
+            Mockito.when(channel.map(Mockito.eq(FileChannel.MapMode.READ_ONLY), Mockito.anyLong(), Mockito.anyLong())).thenAnswer(invocation -> {
+                final ByteBuffer mapping = actualChannel.map(FileChannel.MapMode.READ_ONLY, invocation.getArgument(1), invocation.getArgument(2));
+                mappings.add(mapping);
+                return mapping;
+            });
+            try (InputStream input = MemoryMappedFileInputStream.builder().setPath(path).setBufferSize(4).setClean(false).get()) {
+                assertEquals(1, input.read());
+                Mockito.when(channel.size()).thenReturn(1L);
+                final long expectedSkip = request <= 0 ? 0 : Math.min(3, request);
+                assertEquals(expectedSkip, input.skip(request));
+                assertEquals(3 - expectedSkip, input.available());
+                Mockito.when(channel.size()).thenReturn(6L);
+                for (long value = 2 + expectedSkip; value <= 6; value++) {
+                    assertEquals(value, input.read());
+                }
+                assertEquals(-1, input.read());
+                assertEquals(0, input.skip(1));
+            } finally {
+                // Release mappings discarded at EOF as well as the last buffer, after all stream access has stopped.
+                for (final ByteBuffer mapping : mappings) {
+                    ByteBufferCleaner.clean(mapping, true);
+                }
+            }
+        }
+    }
+
+    @Test
     void testSkipAtStart() throws IOException {
         // setup
         final Path file = createTestFile(100);
@@ -249,6 +335,15 @@ class MemoryMappedFileInputStreamTest {
             final byte[] data = IOUtils.toByteArray(inputStream);
             // verify
             assertArrayEquals(Arrays.copyOfRange(expectedData, 1, expectedData.length), data);
+        }
+    }
+
+    @Test
+    void testSkipClosedStream() throws IOException {
+        final Path file = createTestFile(1);
+        try (InputStream input = newInputStream(file)) {
+            input.close();
+            assertThrows(IOException.class, () -> input.skip(1));
         }
     }
 
@@ -308,14 +403,15 @@ class MemoryMappedFileInputStreamTest {
         }
     }
 
-    @Test
-    void testSkipPastEof() throws IOException {
+    @ParameterizedTest
+    @ValueSource(longs = {96, Long.MAX_VALUE})
+    void testSkipPastEof(final long request) throws IOException {
         // setup
         final Path file = createTestFile(100);
         // test
         try (InputStream inputStream = newInputStream(file, 10)) {
             IOUtils.toByteArray(inputStream, 5);
-            assertEquals(95, inputStream.skip(96));
+            assertEquals(95, inputStream.skip(request));
             // verify
             assertArrayEquals(EMPTY_BYTE_ARRAY, IOUtils.toByteArray(inputStream));
         }

@@ -100,7 +100,7 @@ class FileCleaningTrackerTest extends AbstractTempDirTest {
     }
 
     private void finishTracking() throws InterruptedException {
-        // Joining also waits for deletion and failure recording when testing the default and null strategies.
+        // Joining also waits for deletion and failure recording.
         enqueueTrackers();
         fileCleaningTracker.exitWhenFinished();
         awaitReaperTermination();
@@ -243,19 +243,16 @@ class FileCleaningTrackerTest extends AbstractTempDirTest {
         assertTrue(testFile.exists());
         assertTrue(tempDirFile.exists());
 
-        Object obj = new Object();
         assertEquals(0, fileCleaningTracker.getTrackCount());
-        fileCleaningTracker.track(tempDirFile, obj, deletionStrategy(FileDeleteStrategy.FORCE));
+        fileCleaningTracker.track(tempDirFile, this, FileDeleteStrategy.FORCE);
         assertEquals(1, fileCleaningTracker.getTrackCount());
 
-        obj = null;
-
-        enqueueTrackers();
-        awaitDeletion();
+        finishTracking();
 
         assertEquals(0, fileCleaningTracker.getTrackCount());
         assertFalse(new File(testFile.getPath()).exists(), showFailures());
         assertFalse(testFile.getParentFile().exists(), showFailures());
+        assertTrue(fileCleaningTracker.getDeleteFailures().isEmpty(), showFailures());
     }
 
     @Test
@@ -270,19 +267,16 @@ class FileCleaningTrackerTest extends AbstractTempDirTest {
         assertTrue(Files.exists(testPath));
         assertTrue(Files.exists(tempDirPath));
 
-        Object obj = new Object();
         assertEquals(0, fileCleaningTracker.getTrackCount());
-        fileCleaningTracker.track(tempDirPath, obj, deletionStrategy(FileDeleteStrategy.FORCE));
+        fileCleaningTracker.track(tempDirPath, this, FileDeleteStrategy.FORCE);
         assertEquals(1, fileCleaningTracker.getTrackCount());
 
-        obj = null;
-
-        enqueueTrackers();
-        awaitDeletion();
+        finishTracking();
 
         assertEquals(0, fileCleaningTracker.getTrackCount());
         assertFalse(Files.exists(testPath), showFailures());
         assertFalse(Files.exists(testPath.getParent()), showFailures());
+        assertTrue(fileCleaningTracker.getDeleteFailures().isEmpty(), showFailures());
     }
 
     @Test

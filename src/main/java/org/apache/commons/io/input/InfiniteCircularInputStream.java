@@ -16,15 +16,14 @@
  */
 package org.apache.commons.io.input;
 
-import java.io.IOException;
 import java.io.InputStream;
 
 /**
  *
  * An {@link InputStream} that infinitely repeats the provided bytes.
+ *
  * <p>
- * Closing this input stream has no effect. The methods in this class can be called after the stream has been closed
- * without generating an {@link IOException}.
+ * Closing this input stream causes {@link #read()} to return EOF and {@link #available()} to return {@code 0}.
  * </p>
  *
  * @since 2.6

@@ -80,8 +80,9 @@ class ProxyReaderTest {
     void testSetReference() throws Exception {
         try (CustomNullReader wrapped = new CustomNullReader(0); ProxyReader proxy = new ProxyReaderImpl(wrapped)) {
             assertSame(wrapped, proxy.unwrap());
-            proxy.setReference(NullReader.INSTANCE);
-            assertSame(NullReader.INSTANCE, proxy.unwrap());
+            final Reader replacement = new NullReader();
+            proxy.setReference(replacement);
+            assertSame(replacement, proxy.unwrap());
         }
     }
 

@@ -24,9 +24,9 @@ import org.apache.commons.io.IOUtils;
 
 /**
  * An {@link InputStream} that repeats provided bytes for given target byte count.
+ *
  * <p>
- * Closing this input stream has no effect. The methods in this class can be called after the stream has been closed
- * without generating an {@link IOException}.
+ * Closing this input stream causes {@link #read()} to return EOF and {@link #available()} to return {@code 0}.
  * </p>
  *
  * @see InfiniteCircularInputStream
@@ -69,10 +69,23 @@ public class CircularInputStream extends AbstractInputStream {
         this.targetByteCount = targetByteCount;
     }
 
+    /**
+     * Gets the number of bytes remaining, capped at {@link Integer#MAX_VALUE}.
+     *
+     * <p>
+     * An infinite stream returns {@link Integer#MAX_VALUE}. A closed or exhausted stream returns {@code 0}.
+     * </p>
+     *
+     * @return The number of bytes available without blocking.
+     * @throws IOException If an I/O error occurs.
+     */
     @Override
     public int available() throws IOException {
+        if (isClosed()) {
+            return 0;
+        }
         // A negative targetByteCount means an infinite target count.
-        return isClosed() ? 0 : targetByteCount <= Integer.MAX_VALUE ? Math.max(Integer.MAX_VALUE, (int) targetByteCount) : Integer.MAX_VALUE;
+        return targetByteCount < 0 ? Integer.MAX_VALUE : (int) Math.min(Integer.MAX_VALUE, targetByteCount - byteCount);
     }
 
     @Override

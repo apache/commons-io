@@ -17,8 +17,11 @@
 package org.apache.commons.io.input;
 
 import static org.apache.commons.io.IOUtils.EOF;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,11 +29,19 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Test case for {@link SequenceReader}.
@@ -66,6 +77,31 @@ class SequenceReaderTest {
 
     private static final char NUL = 0;
 
+    static Stream<Arguments> closeFailures() {
+        return Stream.of(
+                Arguments.of(new IOException("close"), true),
+                Arguments.of(new IOException("close"), false),
+                Arguments.of(new IllegalStateException("close"), true),
+                Arguments.of(new IllegalStateException("close"), false),
+                Arguments.of(new AssertionError("close"), true),
+                Arguments.of(new AssertionError("close"), false));
+    }
+
+    /**
+     * Creates a reader that records closure and optionally throws.
+     */
+    private static Reader recordingReader(final List<Integer> closedReaders, final int index, final Throwable failure) {
+        return new CustomReader() {
+            @Override
+            public void close() throws IOException {
+                closedReaders.add(index);
+                if (failure != null) {
+                    new BrokenReader(failure).close();
+                }
+            }
+        };
+    }
+
     private void checkArray(final char[] expected, final char[] actual) {
         for (int i = 0; i < expected.length; i++) {
             assertEquals(expected[i], actual[i], "Compare[" + i + "]");
@@ -99,6 +135,81 @@ class SequenceReaderTest {
         checkRead(reader, "Foo");
         reader.close();
         checkReadEof(reader);
+    }
+
+    @Test
+    void testCloseEmpty() throws IOException {
+        final SequenceReader reader = new SequenceReader();
+        reader.close();
+        reader.close();
+        checkReadEof(reader);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void testCloseIteratorFailure(final boolean failClose, final boolean failHasNext) throws IOException {
+        final IOException closeFailure = new IOException("close");
+        final IllegalStateException iteratorFailure = new IllegalStateException("iterator");
+        final AtomicInteger closes = new AtomicInteger();
+        final Reader first = new CustomReader() {
+            @Override
+            public void close() throws IOException {
+                closes.incrementAndGet();
+                if (failClose) {
+                    throw closeFailure;
+                }
+            }
+        };
+        final Iterator<Reader> iterator = new Iterator<Reader>() {
+            private boolean firstReturned;
+
+            @Override
+            public boolean hasNext() {
+                if (firstReturned && failHasNext) {
+                    throw iteratorFailure;
+                }
+                return true;
+            }
+
+            @Override
+            public Reader next() {
+                if (firstReturned) {
+                    throw iteratorFailure;
+                }
+                firstReturned = true;
+                return first;
+            }
+        };
+        final SequenceReader reader = new SequenceReader(() -> iterator);
+        final Throwable primary = failClose ? closeFailure : iteratorFailure;
+        assertSame(primary, assertThrows(primary.getClass(), reader::close));
+        assertArrayEquals(failClose ? new Throwable[] {iteratorFailure} : new Throwable[0], primary.getSuppressed());
+        assertEquals(1, closes.get());
+        checkReadEof(reader);
+        assertDoesNotThrow(reader::close);
+        assertEquals(1, closes.get());
+    }
+
+    @ParameterizedTest
+    @MethodSource("closeFailures")
+    void testCloseReadersAfterFailure(final Throwable primary, final boolean failFirst) throws IOException {
+        final List<Integer> closedReaders = new ArrayList<>();
+        final IOException second = new IOException("second");
+        final AssertionError third = new AssertionError("third");
+        final SequenceReader reader = new SequenceReader(
+                recordingReader(closedReaders, 0, failFirst ? primary : null),
+                recordingReader(closedReaders, 1, primary),
+                recordingReader(closedReaders, 2, second),
+                recordingReader(closedReaders, 3, third),
+                recordingReader(closedReaders, 4, primary),
+                recordingReader(closedReaders, 5, null));
+        assertSame(primary, assertThrows(primary.getClass(), reader::close));
+        assertArrayEquals(new Throwable[] {second, third}, primary.getSuppressed());
+        assertEquals(Arrays.asList(0, 1, 2, 3, 4, 5), closedReaders);
+        checkReadEof(reader);
+        assertEquals(EOF, reader.read(new char[1]));
+        assertDoesNotThrow(reader::close);
+        assertEquals(Arrays.asList(0, 1, 2, 3, 4, 5), closedReaders);
     }
 
     @Test

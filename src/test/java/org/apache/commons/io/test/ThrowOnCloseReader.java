@@ -31,7 +31,7 @@ public class ThrowOnCloseReader extends ProxyReader {
      * Default constructor.
      */
     public ThrowOnCloseReader() {
-        super(NullReader.INSTANCE);
+        super(new NullReader());
     }
 
     /**

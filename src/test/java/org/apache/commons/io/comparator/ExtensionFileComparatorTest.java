@@ -17,13 +17,19 @@
 package org.apache.commons.io.comparator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import java.io.File;
 import java.util.Comparator;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests {@link ExtensionFileComparator}.
@@ -54,5 +60,36 @@ class ExtensionFileComparatorTest extends ComparatorAbstractTest {
         assertEquals(0, insensitive.compare(equalFile1, file3), "insensitive file1 & file3 = 0");
         assertTrue(insensitive.compare(equalFile1, lessFile) > 0, "insensitive file1 & file4 > 0");
         assertTrue(insensitive.compare(file3, lessFile) > 0, "insensitive file3 & less  > 0");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "C:file.txt", "a:meta.txt" })
+    void testCompareDriveRelativeNames(final String path) {
+        final File driveRelative = new File(path);
+        final File file = new File("file.txt");
+        assertEquals(0, comparator.compare(driveRelative, file));
+        assertEquals(0, comparator.compare(file, driveRelative));
+    }
+
+    @Test
+    void testCompareOrdinaryNamesWithoutReadingPath() {
+        final File file = spy(new File("dir.ext/file.foo"));
+        assertEquals(0, comparator.compare(file, equalFile1));
+        assertEquals(0, comparator.compare(equalFile1, file));
+        verify(file, never()).getPath();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "dir/a:meta.txt", "C:a:meta.txt", "C:foo.exe:bar.txt" })
+    void testCompareStreamNames(final String path) {
+        final File file = new File("file.txt");
+        final File stream = new File(path);
+        if (File.separatorChar == '\\') {
+            assertThrows(IllegalArgumentException.class, () -> comparator.compare(stream, file));
+            assertThrows(IllegalArgumentException.class, () -> comparator.compare(file, stream));
+        } else {
+            assertEquals(0, comparator.compare(stream, file));
+            assertEquals(0, comparator.compare(file, stream));
+        }
     }
 }

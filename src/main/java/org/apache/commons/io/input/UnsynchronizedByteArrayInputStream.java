@@ -125,10 +125,15 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
         }
 
         /**
-         * Sets the length.
+         * Sets the maximum number of bytes to read.
          *
-         * @param length Must be greater or equal to 0.
+         * <p>
+         * If fewer bytes remain at the configured offset, the stream contains only those bytes.
+         * </p>
+         *
+         * @param length The maximum number of bytes to read.
          * @return {@code this} instance.
+         * @throws IllegalArgumentException if {@code length} is negative.
          */
         public Builder setLength(final int length) {
             if (length < 0) {
@@ -139,10 +144,15 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
         }
 
         /**
-         * Sets the offset.
+         * Sets the offset of the first byte to read.
          *
-         * @param offset Must be greater or equal to 0.
+         * <p>
+         * An offset at or beyond the end of the array produces an empty stream.
+         * </p>
+         *
+         * @param offset The zero-based offset into the byte array.
          * @return {@code this} instance.
+         * @throws IllegalArgumentException if {@code offset} is negative.
          */
         public Builder setOffset(final int offset) {
             if (offset < 0) {
@@ -233,10 +243,14 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
     /**
      * Constructs a new byte array input stream.
      *
+     * <p>
+     * The stream contains up to {@code length} bytes starting at {@code offset}. An offset at or beyond the end of the array produces an empty stream.
+     * </p>
+     *
      * @param data   The buffer.
-     * @param offset The offset into the buffer.
-     * @param length The length of the buffer.
-     * @throws IllegalArgumentException if the offset or length less than zero.
+     * @param offset The zero-based offset of the first byte to read.
+     * @param length The maximum number of bytes to read, limited to the bytes remaining from {@code offset}.
+     * @throws IllegalArgumentException if {@code offset} or {@code length} is negative.
      * @deprecated Use {@link #builder()}, {@link Builder}, and {@link Builder#get()}.
      */
     @Deprecated
@@ -244,7 +258,8 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
         requireNonNegative(offset, "offset");
         requireNonNegative(length, "length");
         this.data = Objects.requireNonNull(data, "data");
-        this.eod = Math.min(minPosLen(data, offset) + length, data.length);
+        // Use long arithmetic: offset + length can exceed Integer.MAX_VALUE.
+        this.eod = (int) Math.min((long) minPosLen(data, offset) + length, data.length);
         this.offset = minPosLen(data, offset);
         this.markedOffset = minPosLen(data, offset);
     }

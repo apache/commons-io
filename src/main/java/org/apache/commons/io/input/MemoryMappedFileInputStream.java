@@ -265,7 +265,7 @@ public final class MemoryMappedFileInputStream extends AbstractInputStream {
             buffer.position((int) (buffer.position() + n));
             return n;
         }
-        final long remainingInFile = channel.size() - nextBufferPosition;
+        final long remainingInFile = Math.max(0, channel.size() - nextBufferPosition);
         final long skipped = buffer.remaining() + Math.min(remainingInFile, n - buffer.remaining());
         nextBufferPosition += skipped - buffer.remaining();
         nextBuffer();

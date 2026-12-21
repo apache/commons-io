@@ -18,6 +18,7 @@ package org.apache.commons.io;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
+import java.io.Closeable;
 import java.io.File;
 import java.io.FileFilter;
 import java.io.FileInputStream;
@@ -85,6 +86,7 @@ import org.apache.commons.io.filefilter.IOFileFilter;
 import org.apache.commons.io.filefilter.SuffixFileFilter;
 import org.apache.commons.io.filefilter.TrueFileFilter;
 import org.apache.commons.io.function.IOConsumer;
+import org.apache.commons.io.function.IORunnable;
 import org.apache.commons.io.function.Uncheck;
 
 /**
@@ -348,6 +350,37 @@ public class FileUtils {
     }
 
     /**
+     * Checks whether the destination of a file move can be replaced.
+     *
+     * @param srcFile the source file.
+     * @param destFile the destination file.
+     * @param replaceExisting whether to allow replacement.
+     * @throws FileExistsException if the destination exists and replacement is disabled.
+     * @throws IllegalArgumentException if replacement would overwrite a directory, overwrite the same file, or create a self-referencing link.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void checkMoveDestination(final File srcFile, final File destFile, final boolean replaceExisting) throws IOException {
+        final Path destination = destFile.toPath();
+        if (!Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        if (!replaceExisting) {
+            throw new FileExistsException(destFile);
+        }
+        checkFileExists(destFile, "destFile");
+        final Path source = srcFile.toPath();
+        // A dangling link has an identity even though Files.isSameFile cannot follow it.
+        final boolean sameFile = srcFile.exists() && destFile.exists() ? Files.isSameFile(source, destination)
+                : getEntryKey(source).equals(getEntryKey(destination));
+        if (sameFile) {
+            throw new IllegalArgumentException("Source '" + srcFile + "' and destination '" + destFile + "' are the same file");
+        }
+        if (Files.isSymbolicLink(source) && wouldCreateLinkCycle(source, destination)) {
+            throw new IllegalArgumentException("Moving '" + srcFile + "' to '" + destFile + "' would create a self-referencing link");
+        }
+    }
+
+    /**
      * Computes the checksum of a file using the specified checksum object. Multiple files may be checked using one
      * {@link Checksum} instance if desired simply by reusing the same checksum object. For example:
      *
@@ -390,12 +423,17 @@ public class FileUtils {
     }
 
     /**
-     * Cleans a directory without deleting it.
+     * Recursively deletes all files and subdirectories in the given directory, leaving the directory itself in place.
      *
-     * @param directory directory to clean.
-     * @throws NullPointerException if the given {@link File} is {@code null}.
-     * @throws IllegalArgumentException if the {@code directory} does not exist or is not a directory.
-     * @throws IOException Thrown if an I/O error occurs.
+     * <p>
+     * To delete files throughout the directory tree while preserving its structure, use {@link PathUtils#cleanDirectory(Path)}.
+     * </p>
+     *
+     * @param directory the directory to clean.
+     * @throws NullPointerException if {@code directory} is {@code null}.
+     * @throws FileNotFoundException if {@code directory} does not exist.
+     * @throws IllegalArgumentException if {@code directory} exists but is not a directory.
+     * @throws IOException if an I/O error occurs.
      * @see #forceDelete(File)
      */
     public static void cleanDirectory(final File directory) throws IOException {
@@ -1512,6 +1550,22 @@ public class FileUtils {
     }
 
     /**
+     * Gets the identity of a directory entry without following its final symbolic link.
+     *
+     * @param path the existing file or link.
+     * @return the file key, or the entry name in its real parent directory when the provider supplies no key.
+     * @throws IOException if the entry or its parent cannot be read.
+     */
+    private static Object getEntryKey(final Path path) throws IOException {
+        final Object key = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).fileKey();
+        if (key != null) {
+            return key;
+        }
+        final Path name = path.getFileName();
+        return name == null ? path : path.resolveSibling(".").toRealPath().resolve(name);
+    }
+
+    /**
      * Constructs a file from the set of name elements.
      *
      * @param directory The parent directory.
@@ -2594,32 +2648,60 @@ public class FileUtils {
 
     /**
      * Moves a file.
+     *
      * <p>
-     * When the destination file is on another file system, do a "copy and delete".
+     * To replace an existing file, include {@link StandardCopyOption#REPLACE_EXISTING}. The source and destination must identify different files,
+     * even when one is a symbolic link or hard link to the other. A relative link cannot replace a file if the move would make the link point to itself.
+     * </p>
+     *
+     * <p>
+     * If the rename fails, this method copies the file and then deletes the source. The remaining options apply only to this copy.
+     * Include {@link StandardCopyOption#COPY_ATTRIBUTES} to copy file attributes. To copy a symbolic link itself, including a dangling link,
+     * include {@link LinkOption#NOFOLLOW_LINKS}.
+     * </p>
+     *
+     * <p>
+     * The copy-and-delete fallback is not atomic. If deleting the source fails, this method attempts to restore the previous destination or remove
+     * the newly created file. If restoration fails, this method leaves the backup in a temporary directory next to the destination and suppresses
+     * the restoration failure on the original exception. Callers should prevent concurrent changes to the source and destination during the move.
+     * </p>
+     *
+     * <p>
+     * If cleanup of the backup or temporary directory fails, this method can throw an {@link IOException} after moving the file successfully.
+     * Check the source and destination before retrying.
      * </p>
      *
      * @param srcFile The file to be moved.
      * @param destFile The destination file.
-     * @param copyOptions Copy options.
+     * @param copyOptions Options for replacement and the fallback copy, see {@link Files#copy(Path, Path, CopyOption...)}.
      * @throws NullPointerException if any of the given {@link File}s are {@code null}.
-     * @throws FileExistsException if the destination file exists.
+     * @throws FileExistsException if the destination exists and {@link StandardCopyOption#REPLACE_EXISTING} was not specified.
      * @throws FileNotFoundException if the source file does not exist.
-     * @throws IllegalArgumentException if {@code srcFile} is a directory.
-     * @throws IOException Thrown if an error occurs or setting the last-modified time didn't succeed.
+     * @throws IllegalArgumentException if the source is a directory or if replacement would overwrite a directory, overwrite the same file,
+     *         or create a self-referencing symbolic link.
+     * @throws IOException if an I/O error occurs.
+     * @throws UnsupportedOperationException if the fallback copy does not support a supplied option.
      * @since 2.9.0
      */
     public static void moveFile(final File srcFile, final File destFile, final CopyOption... copyOptions) throws IOException {
         Objects.requireNonNull(destFile, "destFile");
         checkFileExists(srcFile, "srcFile");
-        requireAbsent(destFile, "destFile");
-        final boolean rename = srcFile.renameTo(destFile);
-        if (!rename) {
-            // Don't interfere with file date on move, handled by StandardCopyOption.COPY_ATTRIBUTES
-            copyFile(srcFile, destFile, false, copyOptions);
+        final boolean replaceExisting = copyOptions != null && Arrays.asList(copyOptions).contains(StandardCopyOption.REPLACE_EXISTING);
+        checkMoveDestination(srcFile, destFile, replaceExisting);
+        if (srcFile.renameTo(destFile)) {
+            return;
+        }
+        final Path destination = destFile.toPath();
+        final IORunnable deleteSource = () -> {
             if (!srcFile.delete()) {
-                deleteQuietly(destFile);
                 throw new IOException("Failed to delete original file '" + srcFile + "' after copy to '" + destFile + "'");
             }
+        };
+        if (!replaceExisting || Files.notExists(destination, LinkOption.NOFOLLOW_LINKS)) {
+            copyFile(srcFile, destFile, false, copyOptions);
+            IORunnable.run(deleteSource, failure -> Files.deleteIfExists(destination));
+        } else {
+            moveFileWithBackup(srcFile.toPath(), destination, deleteSource, copyOptions);
         }
     }
 
@@ -2650,6 +2732,33 @@ public class FileUtils {
         }
         requireDirectoryExists(destDir, "destDir");
         moveFile(srcFile, new File(destDir, srcFile.getName()));
+    }
+
+    /**
+     * Replaces an existing destination after a failed rename, retaining a backup until the source is deleted.
+     *
+     * @param source the source file.
+     * @param destination the existing destination file.
+     * @param deleteSource the operation that deletes the source or throws on failure.
+     * @param copyOptions the options for copying the source.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void moveFileWithBackup(final Path source, final Path destination, final IORunnable deleteSource, final CopyOption... copyOptions)
+            throws IOException {
+        final Path directory = Files.createTempDirectory(destination.resolveSibling("."), "commons-io-");
+        final Path staged = directory.resolve("staged");
+        final Path backup = directory.resolve("backup");
+        // Never remove the backup if restoration fails. Closing the resource preserves the original exception.
+        try (Closeable cleanup = () -> { // NOPMD UnusedLocalVariable: Closing this resource removes the staging files.
+            Files.deleteIfExists(staged);
+            Files.delete(directory);
+        }) {
+            Files.copy(source, staged, copyOptions);
+            Files.move(destination, backup);
+            IORunnable.run(() -> Files.move(staged, destination), failure -> Files.move(backup, destination));
+            IORunnable.run(deleteSource, failure -> Files.move(backup, destination, StandardCopyOption.REPLACE_EXISTING));
+            Files.delete(backup);
+        }
     }
 
     /**
@@ -3260,6 +3369,32 @@ public class FileUtils {
     public static boolean waitFor(final File file, final int seconds) {
         Objects.requireNonNull(file, PROTOCOL_FILE);
         return PathUtils.waitFor(file.toPath(), Duration.ofSeconds(seconds), PathUtils.EMPTY_LINK_OPTION_ARRAY);
+    }
+
+    /**
+     * Tests whether the source link would point back to the entry it replaces.
+     *
+     * @param source the symbolic link to move.
+     * @param destination the existing entry to replace.
+     * @return whether the move would create a symbolic link cycle.
+     * @throws IOException if a link or its attributes cannot be read.
+     */
+    private static boolean wouldCreateLinkCycle(final Path source, final Path destination) throws IOException {
+        Path target = destination.resolveSibling(Files.readSymbolicLink(source));
+        if (!Files.isSymbolicLink(destination)) {
+            // Resolve intermediate links and case differences, keeping distinct hard-link names separate.
+            return Files.exists(target) ? target.toRealPath().equals(destination.toRealPath()) : target.normalize().equals(destination.normalize());
+        }
+        // Two links can safely share a target. Check whether the chain passes through the destination link itself.
+        final Set<Object> visited = new HashSet<>();
+        visited.add(getEntryKey(destination));
+        while (Files.isSymbolicLink(target)) {
+            if (!visited.add(getEntryKey(target))) {
+                return true;
+            }
+            target = target.resolveSibling(Files.readSymbolicLink(target));
+        }
+        return false;
     }
 
     /**

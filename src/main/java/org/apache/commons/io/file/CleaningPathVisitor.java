@@ -57,7 +57,7 @@ public class CleaningPathVisitor extends CountingPathVisitor {
     private final boolean overrideReadOnly;
 
     /**
-     * Constructs a instance that deletes files except for the files and directories explicitly given.
+     * Constructs an instance that deletes files except for the files and directories explicitly given.
      *
      * @param pathCounter How to count visits.
      * @param deleteOption How deletion is handled.

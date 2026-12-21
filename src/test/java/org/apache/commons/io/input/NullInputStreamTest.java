@@ -25,10 +25,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.platform.commons.util.StringUtils;
 
 /**
@@ -84,6 +87,16 @@ class NullInputStreamTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(longs = {Long.MIN_VALUE, Integer.MIN_VALUE, -1})
+    void testConstructorNegativeSize(final long size) {
+        assertThrows(IllegalArgumentException.class, () -> new NullInputStream(size));
+        assertThrows(IllegalArgumentException.class, () -> new NullInputStream(size, false, false));
+        assertThrows(IllegalArgumentException.class, () -> new NullInputStream(size, false, true));
+        assertThrows(IllegalArgumentException.class, () -> new NullInputStream(size, true, false));
+        assertThrows(IllegalArgumentException.class, () -> new NullInputStream(size, true, true));
+    }
+
     @SuppressWarnings("deprecation")
     @Test
     void testDeprecatedSingleton() throws Exception {
@@ -96,6 +109,32 @@ class NullInputStreamTest {
             assertEquals(0, input.read(), "Read 1");
             assertEquals(1, input.read(), "Read 2");
             assertThrows(EOFException.class, () -> input.read());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testLargeStreamEofModes(final boolean throwEofException) throws IOException {
+        try (NullInputStream input = new NullInputStream(Long.MAX_VALUE, true, throwEofException)) {
+            assertEquals(Long.MAX_VALUE - 1, input.skip(Long.MAX_VALUE - 1));
+            assertEquals(1, input.read(new byte[2]));
+            assertEquals(Long.MAX_VALUE, input.getPosition());
+            assertEquals(0, input.available());
+            assertEquals(0, input.read(new byte[0]));
+            if (throwEofException) {
+                assertThrows(EOFException.class, input::read);
+                assertThrows(EOFException.class, () -> input.skip(1));
+            } else {
+                assertEquals(-1, input.read());
+                assertEquals(-1, input.skip(1));
+            }
+            input.close();
+            assertThrows(IOException.class, input::read);
+            if (throwEofException) {
+                assertThrows(EOFException.class, () -> input.skip(1));
+            } else {
+                assertEquals(-1, input.skip(1));
+            }
         }
     }
 
@@ -138,6 +177,40 @@ class NullInputStreamTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "0, 0, 0, true",
+        "0, 2147483647, 0, true",
+        "0, 2147483647, 2147483647, true",
+        "0, 2147483647, 2147483648, false",
+        "9223372036854775806, 2, 0, true",
+        "9223372036854775806, 2, 1, true",
+        "9223372036854775805, 2, 2, true",
+        "9223372036854775805, 1, 2, false",
+        "9223372036854775807, 1, 0, true",
+        "9223372036854775806, 0, 1, false",
+        "9223372036854775806, -1, 0, false",
+        "9223372036854775807, -2147483648, 0, false"
+    })
+    void testMarkLimitBounds(final long position, final int readLimit, final long advance, final boolean valid) throws IOException {
+        try (NullInputStream input = new NullInputStream(Long.MAX_VALUE)) {
+            assertEquals(position, input.skip(position));
+            input.mark(readLimit);
+            if (advance > 0) {
+                assertEquals(advance, input.skip(advance));
+            }
+            if (valid) {
+                input.reset();
+                assertEquals(position, input.getPosition());
+                input.reset();
+                assertEquals(position, input.getPosition());
+            } else {
+                assertThrows(IOException.class, input::reset);
+                assertEquals(position + advance, input.getPosition());
+            }
+        }
+    }
+
     @Test
     void testMarkNotSupported() throws Exception {
         try (InputStream input = new TestNullInputStream(100, false, true)) {
@@ -148,6 +221,28 @@ class NullInputStreamTest {
 
             final UnsupportedOperationException resetException = assertThrows(UnsupportedOperationException.class, input::reset);
             assertEquals(MARK_RESET_NOT_SUPPORTED, resetException.getMessage(), "reset() error message");
+        }
+    }
+
+    @Test
+    void testMarkResetAfterLargeReadAndInit() throws IOException {
+        try (NullInputStream input = new NullInputStream(Long.MAX_VALUE)) {
+            assertEquals(Long.MAX_VALUE - 2, input.skip(Long.MAX_VALUE - 2));
+            input.mark(2);
+            assertEquals(2, input.read(new byte[3]));
+            input.reset();
+            assertEquals(Long.MAX_VALUE - 2, input.getPosition());
+            assertEquals(0, input.read());
+            assertEquals(0, input.read());
+            assertEquals(Long.MAX_VALUE, input.getPosition());
+            assertEquals(-1, input.read());
+            input.close();
+            assertThrows(IOException.class, input::reset);
+            input.init();
+            assertEquals(0, input.getPosition());
+            assertEquals(Integer.MAX_VALUE, input.available());
+            assertThrows(IOException.class, input::reset);
+            assertEquals(Long.MAX_VALUE, input.skip(Long.MAX_VALUE));
         }
     }
 
@@ -244,6 +339,42 @@ class NullInputStreamTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "0, 0, 0, 0",
+        "0, 0, 1, -1",
+        "10, 0, 2, 2",
+        "10, 9, 2, 1",
+        "9223372036854775807, 9223372036854775805, 2, 2",
+        "9223372036854775807, 9223372036854775806, 2, 1",
+        "9223372036854775807, 9223372036854775807, 1, -1",
+        "9223372036854775807, 9223372036854775807, 0, 0",
+        "9223372036854775806, 9223372036854775805, 4, 1"
+    })
+    void testReadByteArrayBounds(final long size, final long position, final int request, final int expected) throws IOException {
+        final byte[] bytes = new byte[6];
+        Arrays.fill(bytes, (byte) -1);
+        final int[] processedLength = {-1};
+        try (NullInputStream input = new NullInputStream(size) {
+            @Override
+            protected void processBytes(final byte[] buffer, final int offset, final int length) {
+                assertEquals(position + expected, getPosition());
+                processedLength[0] = length;
+                Arrays.fill(buffer, offset, offset + length, (byte) 7);
+            }
+        }) {
+            if (position > 0) {
+                assertEquals(position, input.skip(position));
+            }
+            assertEquals(expected, input.read(bytes, 1, request));
+            assertEquals(position + Math.max(0, expected), input.getPosition());
+            assertEquals(expected > 0 ? expected : -1, processedLength[0]);
+            for (int i = 0; i < bytes.length; i++) {
+                assertEquals(i >= 1 && i < 1 + expected ? 7 : -1, bytes[i]);
+            }
+        }
+    }
+
     @Test
     void testReadByteArrayIntIntAfterClose() throws Exception {
         try (InputStream in = new NullInputStream()) {
@@ -330,6 +461,55 @@ class NullInputStreamTest {
             assertEquals(2, input.skip(5), "Skip 2"); // only 2 left to skip
             assertEquals(-1, input.skip(5), "Skip 3 (EOF)"); // End of file
             assertEquals(-1, input.skip(5), "Skip 3 (EOF)"); // End of file
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "10, 0, 9223372036854775807, 10",
+        "10, 1, 9223372036854775807, 9",
+        "10, 9, 9223372036854775807, 1",
+        "9223372036854775807, 0, 9223372036854775807, 9223372036854775807",
+        "9223372036854775807, 1, 9223372036854775807, 9223372036854775806",
+        "9223372036854775807, 9223372036854775806, 1, 1",
+        "9223372036854775807, 9223372036854775806, 2, 1",
+        "9223372036854775807, 9223372036854775806, 9223372036854775807, 1",
+        "9223372036854775807, 9223372036854775807, 1, -1",
+        "0, 0, 1, -1",
+        "10, 1, 0, 0",
+        "10, 1, -1, 0",
+        "10, 1, -9223372036854775808, 0"
+    })
+    void testSkipBounds(final long size, final long position, final long request, final long expected) throws IOException {
+        try (NullInputStream input = new NullInputStream(size)) {
+            if (position > 0) {
+                assertEquals(position, input.skip(position));
+            }
+            assertEquals(expected, input.skip(request));
+            assertEquals(position + Math.max(0, expected), input.getPosition());
+            assertEquals(size, input.getSize());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "-9223372036854775808, false",
+        "-1, false",
+        "0, false",
+        "-9223372036854775808, true",
+        "-1, true",
+        "0, true"
+    })
+    void testSkipNonPositive(final long request, final boolean throwEofException) throws IOException {
+        try (NullInputStream input = new NullInputStream(1, true, throwEofException)) {
+            assertEquals(0, input.skip(request));
+            assertEquals(0, input.getPosition());
+            assertEquals(1, input.skip(1));
+            assertEquals(0, input.skip(request));
+            assertEquals(1, input.getPosition());
+            input.close();
+            assertEquals(0, input.skip(request));
+            assertEquals(1, input.getPosition());
         }
     }
 

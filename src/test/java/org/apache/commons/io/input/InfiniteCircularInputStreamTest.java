@@ -63,13 +63,13 @@ class InfiniteCircularInputStreamTest {
     @Test
     void testAvailableAfterOpen() throws Exception {
         try (InputStream in = createInputStream(new byte[] { 1, 2 })) {
-            assertTrue(in.available() > 0);
+            assertEquals(Integer.MAX_VALUE, in.available());
             assertEquals(1, in.read());
-            assertTrue(in.available() > 0);
+            assertEquals(Integer.MAX_VALUE, in.available());
             assertEquals(2, in.read());
-            assertTrue(in.available() > 0);
+            assertEquals(Integer.MAX_VALUE, in.available());
             assertEquals(1, in.read());
-            assertTrue(in.available() > 0);
+            assertEquals(Integer.MAX_VALUE, in.available());
         }
     }
 
