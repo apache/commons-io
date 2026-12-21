@@ -84,6 +84,18 @@ public class ExtensionFileComparator extends AbstractFileComparator implements S
     private final IOCase ioCase;
 
     /**
+     * Gets the extension, consulting the path only when a name such as {@code "a:meta.txt"} could be mistaken for a drive-relative path on Windows.
+     *
+     * @param file The file to query.
+     * @return The extension, or an empty string if there is none.
+     * @throws IllegalArgumentException on Windows if the file name contains a stream separator.
+     */
+    private static String getExtension(final File file) {
+        final String name = file.getName();
+        return FilenameUtils.getExtension(File.separatorChar == '\\' && name.length() > 1 && name.charAt(1) == ':' ? file.getPath() : name);
+    }
+
+    /**
      * Constructs a case-sensitive file extension comparator instance.
      */
     public ExtensionFileComparator() {
@@ -100,20 +112,23 @@ public class ExtensionFileComparator extends AbstractFileComparator implements S
     }
 
     /**
-     * Compares the extensions of two files the specified case sensitivity.
+     * Compares the extensions of two files using the specified case sensitivity.
+     *
+     * <p>
+     * On Windows, a leading drive designator is allowed. For example, {@code "C:file.txt"} and {@code "file.txt"} have the same extension.
+     * A colon in the file name itself, as in {@code "dir/a:meta.txt"} or {@code "C:a:meta.txt"}, identifies a stream and causes an
+     * {@link IllegalArgumentException}.
+     * </p>
      *
      * @param file1 The first file to compare.
      * @param file2 The second file to compare.
-     * @return A negative value if the first file's extension
-     * is less than the second, zero if the extensions are the
-     * same and a positive value if the first files extension
-     * is greater than the second file.
+     * @return A negative value, zero or a positive value if the first extension sorts before, matches or sorts after the second, respectively.
+     * @throws IllegalArgumentException on Windows if either file name contains a stream separator.
+     * @see FilenameUtils#getExtension(String)
      */
     @Override
     public int compare(final File file1, final File file2) {
-        final String suffix1 = FilenameUtils.getExtension(file1.getName());
-        final String suffix2 = FilenameUtils.getExtension(file2.getName());
-        return ioCase.checkCompareTo(suffix1, suffix2);
+        return ioCase.checkCompareTo(getExtension(file1), getExtension(file2));
     }
 
     /**

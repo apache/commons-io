@@ -160,6 +160,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] NullReader.read(CharBuffer) now rejects read-only buffers before consuming input on all supported JDKs.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] With throwEofException enabled, NullReader now throws EOFException on every nonempty read that starts at EOF.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">[Optional improvement] With throwEofException enabled, NullReader now throws EOFException on every positive skip that starts at EOF.</action>
+      <action type="fix" dev="ggregory" due-to="Rodrigo Nascimento, Gary Gregory" issue="IO-783">On Windows, FilenameUtils extension methods now accept drive-relative paths such as C:file.txt. Only the leading drive designator is exempt from the NTFS stream check. Other colons in the final path component, including the one in the reported email subject, still cause IllegalArgumentException (#961).</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add IOConsumer.accept(IOConsumer, T) (#846).</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add UnsynchronizedBufferedReader.unwrap() (#850).</action>

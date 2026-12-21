@@ -1029,21 +1029,25 @@ public final class PathUtils {
     }
 
     /**
-     * Gets the base name (the part up to and not including the last ".") of the last path segment of a file name.
+     * Gets the file name of a path without its extension.
+     *
      * <p>
-     * Will return the file name itself if it doesn't contain any periods. All leading directories of the {@code file name} parameter are skipped.
+     * The file system provider determines the name returned by {@link Path#getFileName()}. For example, the default Windows provider returns
+     * {@code "file.txt"} for {@code "C:file.txt"}, so the base name is {@code "file"}.
+     * </p>
+     * <p>
+     * {@link FilenameUtils#removeExtension(String)} removes the last period and the text after it only if no slash or backslash follows the period.
+     * If the provider allows a literal backslash in a name, {@code "a.b\c"} remains unchanged and {@code "a\b.txt"} becomes {@code "a\b"}.
+     * On Windows, the colon check described in {@link #getExtension(Path)} also applies here.
      * </p>
      *
-     * @return The base name of file name.
-     * @param path The path of the file to obtain the base name of.
+     * @param path The path to query.
+     * @return The base name, or {@code null} if the path is {@code null} or has no file name.
+     * @throws IllegalArgumentException if the file name contains a null character or, on Windows, its last component contains a colon.
      * @since 2.16.0
      */
     public static String getBaseName(final Path path) {
-        if (path == null) {
-            return null;
-        }
-        final Path fileName = path.getFileName();
-        return fileName != null ? FilenameUtils.removeExtension(fileName.toString()) : null;
+        return FilenameUtils.removeExtension(getFileNameForExtension(path));
     }
 
     /**
@@ -1059,28 +1063,36 @@ public final class PathUtils {
     }
 
     /**
-     * Gets the extension of a Path.
+     * Gets the extension of a path's file name.
+     *
      * <p>
-     * This method returns the textual part of the Path after the last period.
+     * This method uses the name returned by {@link Path#getFileName()}. As in {@link FilenameUtils#getExtension(String)}, the extension is the text
+     * after the last period, provided no slash or backslash follows it. This rule also applies when the provider allows a literal backslash in a name.
      * </p>
      *
      * <pre>
      * foo.txt      --&gt; "txt"
      * a/b/c.jpg    --&gt; "jpg"
      * a/b.txt/c    --&gt; ""
+     * a.b\c        --&gt; ""
+     * a\b.txt      --&gt; "txt"
      * a/b/c        --&gt; ""
      * </pre>
      * <p>
-     * The output will be the same irrespective of the machine that the code is running on.
+     * On Windows, the default provider separates the drive designator from the file name, so {@code "C:file.txt"} has extension {@code "txt"}.
+     * The colon check treats both slashes and backslashes as separators, even within the name returned by the provider. If a provider returns
+     * {@code "a:meta.txt"} as the file name, this method throws an {@link IllegalArgumentException} even if the path has no parent. If the provider
+     * returns {@code "a:meta\leaf.txt"}, the colon precedes the last backslash and the extension is {@code "txt"}.
      * </p>
      *
      * @param path The path to query.
-     * @return The extension of the file or an empty string if none exists or {@code null} if the fileName is {@code null}.
+     * @return The extension, an empty string if none exists, or {@code null} if the path is {@code null} or has no file name.
+     * @throws IllegalArgumentException on Windows if the last component of the file name contains a colon.
      * @since 2.16.0
+     * @see #getBaseName(Path)
      */
     public static String getExtension(final Path path) {
-        final String fileName = getFileNameString(path);
-        return fileName != null ? FilenameUtils.getExtension(fileName) : null;
+        return FilenameUtils.getExtension(getFileNameForExtension(path));
     }
 
     /**
@@ -1096,6 +1108,22 @@ public final class PathUtils {
     public static <R> R getFileName(final Path path, final Function<Path, R> function) {
         final Path fileName = path != null ? path.getFileName() : null;
         return fileName != null ? function.apply(fileName) : null;
+    }
+
+    /**
+     * Gets the provider's file name without interpreting a colon in the name as part of a drive designator.
+     *
+     * @param path The path to query.
+     * @return The file name, or {@code null} if the path is {@code null} or has no file name.
+     * @throws IllegalArgumentException on Windows if a stream separator could be mistaken for a drive designator.
+     */
+    private static String getFileNameForExtension(final Path path) {
+        final String fileName = getFileNameString(path);
+        if (File.separatorChar == '\\' && fileName != null && fileName.length() > 1 && fileName.charAt(1) == ':') {
+            // The provider has already removed any drive. Qualify the name so FilenameUtils checks the colon even for a parentless path.
+            FilenameUtils.indexOfExtension("./" + fileName);
+        }
+        return fileName;
     }
 
     /**

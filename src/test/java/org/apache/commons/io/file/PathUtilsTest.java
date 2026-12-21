@@ -33,6 +33,7 @@ import java.io.OutputStream;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -60,6 +61,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.google.common.jimfs.Configuration;
+import com.google.common.jimfs.Jimfs;
+
 /**
  * Tests {@link PathUtils}.
  */
@@ -70,6 +74,25 @@ class PathUtilsTest extends AbstractTempDirTest {
     static final byte[] BYTE_ARRAY_FIXTURE = STRING_FIXTURE.getBytes(StandardCharsets.UTF_8);
 
     private static final String PATH_FIXTURE = "NOTICE.txt";
+
+    /**
+     * Checks that a colon in a provider's file name retains its meaning when the parent path is removed.
+     *
+     * @param fileSystem A file system that allows colons in file names.
+     */
+    private static void assertExtensionAndBaseNameWithColon(final FileSystem fileSystem) {
+        final Path nested = fileSystem.getPath("dir/a:meta.txt");
+        final Path relative = fileSystem.getPath("./a:meta.txt");
+        for (final Path path : new Path[] { nested, nested.getFileName(), fileSystem.getPath("a:meta.txt"), relative, relative.normalize() }) {
+            if (File.separatorChar == '\\') {
+                assertThrows(IllegalArgumentException.class, () -> PathUtils.getExtension(path), path::toString);
+                assertThrows(IllegalArgumentException.class, () -> PathUtils.getBaseName(path), path::toString);
+            } else {
+                assertEquals("txt", PathUtils.getExtension(path), path::toString);
+                assertEquals("a:meta", PathUtils.getBaseName(path), path::toString);
+            }
+        }
+    }
 
     private Path current() {
         return PathUtils.current();
@@ -327,6 +350,56 @@ class PathUtilsTest extends AbstractTempDirTest {
         assertEquals("", PathUtils.getExtension(Paths.get("a\\b\\c")));
         assertEquals("", PathUtils.getExtension(Paths.get("C:\\temp\\foo.bar\\README")));
         assertEquals("ext", PathUtils.getExtension(Paths.get("../filename.ext")));
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void testGetExtensionAndBaseNameDriveRelative() {
+        final Path path = Paths.get("C:file.txt");
+        assertEquals("txt", PathUtils.getExtension(path));
+        assertEquals("file", PathUtils.getBaseName(path));
+    }
+
+    @Test
+    void testGetExtensionAndBaseNameWithJimfs() throws IOException {
+        try (FileSystem fileSystem = Jimfs.newFileSystem(Configuration.unix())) {
+            assertExtensionAndBaseNameWithColon(fileSystem);
+            final Path file = fileSystem.getPath("dir:meta/file.txt");
+            assertEquals("txt", PathUtils.getExtension(file));
+            assertEquals("file", PathUtils.getBaseName(file));
+            final Path beforeBackslash = fileSystem.getPath("dir/a.b\\c");
+            assertEquals("", PathUtils.getExtension(beforeBackslash));
+            assertEquals("a.b\\c", PathUtils.getBaseName(beforeBackslash));
+            final Path afterBackslash = fileSystem.getPath("dir/a\\b.txt");
+            assertEquals("txt", PathUtils.getExtension(afterBackslash));
+            assertEquals("a\\b", PathUtils.getBaseName(afterBackslash));
+            assertNull(PathUtils.getExtension(fileSystem.getPath("/")));
+            assertNull(PathUtils.getBaseName(fileSystem.getPath("/")));
+        }
+    }
+
+    @Test
+    void testGetExtensionAndBaseNameWithJimfsColonAndBackslash() throws IOException {
+        try (FileSystem fileSystem = Jimfs.newFileSystem(Configuration.unix())) {
+            final Path colonBeforeBackslash = fileSystem.getPath("dir/a:meta\\leaf.txt");
+            assertEquals("txt", PathUtils.getExtension(colonBeforeBackslash));
+            assertEquals("a:meta\\leaf", PathUtils.getBaseName(colonBeforeBackslash));
+            final Path colonAfterBackslash = fileSystem.getPath("dir/a:meta\\a:leaf.txt");
+            if (File.separatorChar == '\\') {
+                assertThrows(IllegalArgumentException.class, () -> PathUtils.getExtension(colonAfterBackslash));
+                assertThrows(IllegalArgumentException.class, () -> PathUtils.getBaseName(colonAfterBackslash));
+            } else {
+                assertEquals("txt", PathUtils.getExtension(colonAfterBackslash));
+                assertEquals("a:meta\\a:leaf", PathUtils.getBaseName(colonAfterBackslash));
+            }
+        }
+    }
+
+    @Test
+    void testGetExtensionAndBaseNameWithZipFileSystem() throws IOException {
+        try (FileSystem fileSystem = FileSystems.newFileSystem(Paths.get("src/test/resources/org/apache/commons/io/empty.zip"), (ClassLoader) null)) {
+            assertExtensionAndBaseNameWithColon(fileSystem);
+        }
     }
 
     @Test
