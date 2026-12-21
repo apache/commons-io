@@ -172,9 +172,14 @@ public class BoundedReader extends ProxyReader {
     }
 
     /**
-     * Resets the target to the latest mark.
+     * Resets the underlying reader.
      *
-     * @throws IOException If an I/O error occurs while calling the underlying reader's reset method.
+     * <p>
+     * A successful reset restores the character count recorded by {@link #mark(int)}, or sets it to zero if this reader has not been marked.
+     * If this method throws an exception, the character count remains unchanged.
+     * </p>
+     *
+     * @throws IOException If the underlying reader cannot be reset.
      * @see Reader#reset()
      */
     @Override
