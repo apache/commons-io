@@ -78,7 +78,7 @@ import org.apache.commons.io.function.IOBiConsumer;
  * BoundedInputStream s = BoundedInputStream.builder()
  *   .setPath(Paths.get("MyFile.xml"))
  *   .setMaxCount(1024)
- *   .setOnMaxCount((max, count) -> System.out.printf("Maximum count %,d reached with a last read count of %,d%n", max, count))
+ *   .setOnMaxCount((max, count) -> System.out.printf("Maximum count: %,d, current count: %,d%n", max, count))
  *   .get();
  * }
  * </pre>
@@ -157,15 +157,16 @@ public class BoundedInputStream extends ProxyInputStream {
         /**
          * Sets the default {@link BoundedInputStream#onMaxLength(long, long)} behavior, {@code null} resets to a NOOP.
          * <p>
-         * The first Long is the number of bytes remaining to read before the maximum is reached count of bytes to read. The second Long is the count of bytes
-         * read.
+         * The callback runs when a read is attempted with the current count at or above the configured maximum.
+         * The first argument is the configured maximum. The second is the current count from {@link BoundedInputStream#getCount()},
+         * which includes bytes read and skipped.
          * </p>
          * <p>
          * This does <em>not</em> override a {@code BoundedInputStream} subclass' implementation of the {@link BoundedInputStream#onMaxLength(long, long)}
          * method.
          * </p>
          *
-         * @param onMaxCount The {@link ProxyInputStream#afterRead(int)} behavior.
+         * @param onMaxCount The callback to invoke on a read at or above the maximum count.
          * @return {@code this} instance.
          * @since 2.18.0
          */
@@ -514,13 +515,13 @@ public class BoundedInputStream extends ProxyInputStream {
     }
 
     /**
-     * A caller has caused a request that would cross the {@code maxLength} boundary.
+     * Called when a read is attempted with the current count at or above the configured maximum.
      * <p>
      * Delegates to the consumer set in {@link Builder#setOnMaxCount(IOBiConsumer)}.
      * </p>
      *
-     * @param max The maximum count of bytes to read.
-     * @param count     The count of bytes read.
+     * @param max The configured maximum count.
+     * @param count The current count from {@link #getCount()}, including bytes read and skipped.
      * @throws IOException Subclasses may throw.
      * @since 2.12.0
      */
