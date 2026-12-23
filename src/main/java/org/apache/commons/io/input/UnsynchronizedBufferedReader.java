@@ -488,23 +488,27 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
         }
         if (end - bufPos >= amount) {
             bufPos += Math.toIntExact(amount);
-            return incPos(amount);
+            incPos(amount);
+            return amount;
         }
         long read = end - bufPos;
         bufPos = end;
         while (read < amount) {
             if (fillBuf() == EOF) {
-                return incPos(read);
+                incPos(read);
+                return read;
             }
             if (end - bufPos >= amount - read) {
                 bufPos += Math.toIntExact(amount - read);
-                return incPos(amount);
+                incPos(amount);
+                return amount;
             }
             // Couldn't get all the characters, skip what we read
             read += end - bufPos;
             bufPos = end;
         }
-        return incPos(amount);
+        incPos(amount);
+        return amount;
     }
 
 
