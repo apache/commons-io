@@ -163,6 +163,47 @@ class ReversedLinesFileReaderSimpleTest {
     /**
      * Reads distinct long lines with empty lines, split separators, different encodings, and an optional trailing separator.
      */
+    @Test
+    void testEmptyFirstLineMultiByteSeparators() throws IOException {
+        final Object[][] cases = {
+            { StandardCharsets.US_ASCII, "\r\n" },
+            { StandardCharsets.UTF_8, "\r\n" },
+            { StandardCharsets.UTF_16BE, "\n" },
+            { StandardCharsets.UTF_16BE, "\r\n" },
+            { StandardCharsets.UTF_16LE, "\n" },
+            { StandardCharsets.UTF_16LE, "\r\n" }
+        };
+        for (int idx = 0; idx < cases.length; idx++) {
+            final Charset charset = (Charset) cases[idx][0];
+            final String separator = (String) cases[idx][1];
+            final Path file = tempDirectory.resolve("empty-first-line-" + idx + ".txt");
+            Files.write(file, (separator + "test1" + separator + separator + "test2" + separator).getBytes(charset));
+            try (ReversedLinesFileReader reader = ReversedLinesFileReader.builder()
+                    .setPath(file)
+                    .setCharset(charset)
+                    .get()) {
+                assertEquals("test2", reader.readLine());
+                assertEquals("", reader.readLine());
+                assertEquals("test1", reader.readLine());
+                assertEquals("", reader.readLine());
+                assertNull(reader.readLine());
+            }
+
+            final Path singleSepFile = tempDirectory.resolve("single-sep-" + idx + ".txt");
+            Files.write(singleSepFile, separator.getBytes(charset));
+            try (ReversedLinesFileReader reader = ReversedLinesFileReader.builder()
+                    .setPath(singleSepFile)
+                    .setCharset(charset)
+                    .get()) {
+                assertEquals("", reader.readLine());
+                assertNull(reader.readLine());
+            }
+        }
+    }
+
+    /**
+     * Reads distinct long lines with empty lines, split separators, different encodings, and an optional trailing separator.
+     */
     @ParameterizedTest
     @MethodSource("longLineConfigurations")
     void testMultipleLongLines(final int blockSize, final Charset charset, final String separator, final boolean trailingSeparator) throws IOException {
