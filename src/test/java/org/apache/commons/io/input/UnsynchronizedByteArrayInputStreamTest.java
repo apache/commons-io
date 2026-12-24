@@ -23,10 +23,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -519,6 +524,35 @@ class UnsynchronizedByteArrayInputStreamTest {
             is.reset();
             assertEquals(0, is.skip(0));
             assertEquals(END_OF_STREAM, is.read());
+        }
+    }
+
+    @Test
+    void testBuilderNonByteArrayOriginsDefaultToFullLength(@TempDir final Path tempDir) throws IOException {
+        final byte[] expected = "hello world".getBytes(StandardCharsets.UTF_8);
+        final Path file = tempDir.resolve("sample.txt");
+        Files.write(file, expected);
+
+        try (UnsynchronizedByteArrayInputStream is = UnsynchronizedByteArrayInputStream.builder().setPath(file).get()) {
+            assertEquals(expected.length, is.available());
+            assertArrayEquals(expected, IOUtils.toByteArray(is));
+        }
+        try (UnsynchronizedByteArrayInputStream is = UnsynchronizedByteArrayInputStream.builder().setInputStream(new ByteArrayInputStream(expected)).get()) {
+            assertEquals(expected.length, is.available());
+            assertArrayEquals(expected, IOUtils.toByteArray(is));
+        }
+        try (UnsynchronizedByteArrayInputStream is = UnsynchronizedByteArrayInputStream.builder().setCharSequence("hello world").get()) {
+            assertEquals(expected.length, is.available());
+            assertArrayEquals(expected, IOUtils.toByteArray(is));
+        }
+    }
+
+    @Test
+    void testBuilderSetLengthBeforeSetByteArray() throws IOException {
+        final byte[] data = { 1, 2, 3, 4, 5 };
+        try (UnsynchronizedByteArrayInputStream is = UnsynchronizedByteArrayInputStream.builder().setLength(3).setByteArray(data).get()) {
+            assertEquals(3, is.available());
+            assertArrayEquals(new byte[] { 1, 2, 3 }, IOUtils.toByteArray(is));
         }
     }
 }

@@ -83,7 +83,7 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
     public static class Builder extends AbstractStreamBuilder<UnsynchronizedByteArrayInputStream, Builder> {
 
         private int offset;
-        private int length;
+        private int length = END_OF_STREAM;
 
         /**
          * Constructs a builder of {@link UnsynchronizedByteArrayInputStream}.
@@ -120,7 +120,7 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
 
         @Override
         public Builder setByteArray(final byte[] origin) {
-            length = Objects.requireNonNull(origin, "origin").length;
+            Objects.requireNonNull(origin, "origin");
             return super.setByteArray(origin);
         }
 
@@ -213,7 +213,11 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
     private int markedOffset;
 
     private UnsynchronizedByteArrayInputStream(final Builder builder) throws IOException {
-        this(builder.getByteArray(), builder.offset, builder.length);
+        this(builder.getByteArray(), builder);
+    }
+
+    private UnsynchronizedByteArrayInputStream(final byte[] data, final Builder builder) {
+        this(data, builder.offset, builder.length == END_OF_STREAM ? data.length : builder.length);
     }
 
     /**
