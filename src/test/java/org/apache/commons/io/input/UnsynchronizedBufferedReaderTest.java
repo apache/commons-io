@@ -752,6 +752,21 @@ class UnsynchronizedBufferedReaderTest {
         assertThrows(IllegalArgumentException.class, () -> reader.skip(-1));
     }
 
+    @Test
+    void testSkipReturnValue() throws IOException {
+        try (UnsynchronizedBufferedReader bufferedReader = new UnsynchronizedBufferedReader(new StringReader("abcdef"), 2)) {
+            assertEquals('a', bufferedReader.read());
+            assertEquals(1L, bufferedReader.skip(1));
+            assertEquals(2L, bufferedReader.getPosition());
+            assertEquals(3L, bufferedReader.skip(3));
+            assertEquals(5L, bufferedReader.getPosition());
+            assertEquals(1L, bufferedReader.skip(10));
+            assertEquals(6L, bufferedReader.getPosition());
+            assertEquals(0L, bufferedReader.skip(1));
+            assertEquals(6L, bufferedReader.getPosition());
+        }
+    }
+
     @SuppressWarnings("resource")
     @Test
     void testUnwrap() throws IOException {
