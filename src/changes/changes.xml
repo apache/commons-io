@@ -163,6 +163,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Rodrigo Nascimento, Gary Gregory" issue="IO-783">On Windows, FilenameUtils extension methods now accept drive-relative paths such as C:file.txt. Only the leading drive designator is exempt from the NTFS stream check. Other colons in the final path component, including the one in the reported email subject, still cause IllegalArgumentException (#961).</action>
       <action type="fix" dev="ggregory" due-to="Carson Xia, Gary Gregory">Fix BoundedReader.reset() character count handling (#965).</action>
       <action type="fix" dev="ggregory" due-to="PJ Fanning, Gary Gregory" issue="IO-897">Fix integer overflow in UnsynchronizedByteArrayInputStream when offset + length exceeds Integer.MAX_VALUE (#966).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory, Pradeep Polimetla">[javadoc] Clarify when BoundedInputStream invokes the onMaxCount callback and what its arguments mean (#969).</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add IOConsumer.accept(IOConsumer, T) (#846).</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add UnsynchronizedBufferedReader.unwrap() (#850).</action>

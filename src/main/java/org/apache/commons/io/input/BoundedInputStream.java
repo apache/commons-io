@@ -73,13 +73,17 @@ import org.apache.commons.io.function.IOBiConsumer;
  *   .get();
  * }
  * </pre>
- * <h2>Listening for the maximum count reached</h2>
+ * <h2>Handling Reads at the Limit</h2>
  * <pre>{@code
- * BoundedInputStream s = BoundedInputStream.builder()
- *   .setPath(Paths.get("MyFile.xml"))
- *   .setMaxCount(1024)
- *   .setOnMaxCount((max, count) -> System.out.printf("Maximum count %,d reached with a last read count of %,d%n", max, count))
- *   .get();
+ * try (BoundedInputStream s = BoundedInputStream.builder()
+ *         .setByteArray(new byte[12])
+ *         .setMaxCount(10)
+ *         .setOnMaxCount((max, count) -> System.out.printf("Maximum count = %d, current count = %d%n", max, count))
+ *         .get()) {
+ *     s.read(new byte[8]);
+ *     s.skip(2); // Reaches the limit without invoking the callback.
+ *     s.read();  // Invokes the callback with (10, 10) and returns -1.
+ * }
  * }
  * </pre>
  *
@@ -155,17 +159,18 @@ public class BoundedInputStream extends ProxyInputStream {
         }
 
         /**
-         * Sets the default {@link BoundedInputStream#onMaxLength(long, long)} behavior, {@code null} resets to a NOOP.
+         * Sets the callback invoked on each read attempt that starts at or above the configured maximum count.
+         *
          * <p>
-         * The first Long is the number of bytes remaining to read before the maximum is reached count of bytes to read. The second Long is the count of bytes
-         * read.
-         * </p>
-         * <p>
-         * This does <em>not</em> override a {@code BoundedInputStream} subclass' implementation of the {@link BoundedInputStream#onMaxLength(long, long)}
-         * method.
+         * The first argument is the configured maximum count. The second is the current count from {@link BoundedInputStream#getCount()},
+         * which includes bytes read and skipped. Reaching the limit during a read or skip does not invoke the callback.
          * </p>
          *
-         * @param onMaxCount The {@link ProxyInputStream#afterRead(int)} behavior.
+         * <p>
+         * The default implementation of {@link BoundedInputStream#onMaxLength(long, long)} invokes this callback. A subclass can override that method.
+         * </p>
+         *
+         * @param onMaxCount The callback to invoke, or {@code null} to restore the default no-op callback.
          * @return {@code this} instance.
          * @since 2.18.0
          */
@@ -514,14 +519,16 @@ public class BoundedInputStream extends ProxyInputStream {
     }
 
     /**
-     * A caller has caused a request that would cross the {@code maxLength} boundary.
+     * Handles each read attempt that starts at or above the configured maximum count.
+     *
      * <p>
-     * Delegates to the consumer set in {@link Builder#setOnMaxCount(IOBiConsumer)}.
+     * The default implementation invokes the callback passed to the {@link Builder}'s {@link Builder#setOnMaxCount(IOBiConsumer) setOnMaxCount} method.
+     * If this method returns normally, the read returns {@value IOUtils#EOF}.
      * </p>
      *
-     * @param max The maximum count of bytes to read.
-     * @param count     The count of bytes read.
-     * @throws IOException Subclasses may throw.
+     * @param max   The configured maximum count.
+     * @param count The current count from {@link #getCount()}, including bytes read and skipped.
+     * @throws IOException Thrown by the configured callback or a subclass.
      * @since 2.12.0
      */
     @SuppressWarnings("unused")
