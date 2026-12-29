@@ -570,11 +570,17 @@ public class BoundedInputStream extends ProxyInputStream {
      * @param b   The buffer to read the bytes into.
      * @param off The start offset.
      * @param len The number of bytes to read.
-     * @return The number of bytes read or -1 if the end of stream or the limit has been reached.
-     * @throws IOException Thrown if an I/O error occurs.
+     * @return The number of bytes read, 0 if {@code len} is 0, or -1 if the end of stream or the limit has been reached.
+     * @throws NullPointerException      if the buffer is {@code null}.
+     * @throws IndexOutOfBoundsException if {@code off} or {@code len} are negative, or if {@code off + len} is greater than {@code b.length}.
+     * @throws IOException               Thrown if an I/O error occurs.
      */
     @Override
     public int read(final byte[] b, final int off, final int len) throws IOException {
+        IOUtils.checkFromIndexSize(b, off, len);
+        if (len == 0) {
+            return 0;
+        }
         if (isMaxCount()) {
             onMaxLength(maxCount, getCount());
             return EOF;

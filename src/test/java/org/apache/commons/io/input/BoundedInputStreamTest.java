@@ -132,6 +132,19 @@ class BoundedInputStreamTest {
     }
 
     @Test
+    void testReadZeroLengthAtLimit() throws Exception {
+        // InputStream.read(byte[], int, int) returns 0 for a zero length, even at the limit or end of stream.
+        try (BoundedInputStream bounded = BoundedInputStream.builder()
+                .setInputStream(new ByteArrayInputStream(new byte[0])).setMaxCount(0).get()) {
+            assertEquals(0, bounded.read(new byte[4], 0, 0));
+            assertEquals(0, bounded.read(new byte[0]));
+            assertThrows(NullPointerException.class, () -> bounded.read(null, 0, 0));
+            assertThrows(IndexOutOfBoundsException.class, () -> bounded.read(new byte[4], 5, 0));
+            assertThrows(IndexOutOfBoundsException.class, () -> bounded.read(new byte[4], 0, -1));
+        }
+    }
+
+    @Test
     void testAfterReadConsumer() throws Exception {
         final byte[] hello = "Hello".getBytes(StandardCharsets.UTF_8);
         final AtomicBoolean boolRef = new AtomicBoolean();
