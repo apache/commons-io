@@ -692,6 +692,314 @@ class UnsynchronizedBufferedReaderTest {
         }
     }
 
+    @ParameterizedTest
+    @MethodSource("markGrowthCases")
+    void testPeekPreservesMark(final int bufferSize, final int chunkSize, final int prefixLength, final int markLimit) throws IOException {
+        final String data = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        for (final int peekLength : new int[] { -1, 0, 1, bufferSize + 1, data.length() + 1 }) {
+            final StringReader source = new StringReader(data) {
+                @Override
+                public int read(final char[] chars, final int offset, final int length) throws IOException {
+                    return super.read(chars, offset, Math.min(chunkSize, length));
+                }
+
+                @Override
+                public boolean ready() throws IOException {
+                    return chunkSize != 1 && super.ready();
+                }
+            };
+            try (UnsynchronizedBufferedReader input = new UnsynchronizedBufferedReader(source, bufferSize)) {
+                assertEquals(prefixLength, input.skip(prefixLength));
+                input.mark(markLimit);
+                final int consumed = Math.min(markLimit, bufferSize + 1);
+                assertEquals(consumed, input.skip(consumed));
+                final int position = prefixLength + consumed;
+                for (int repeat = 0; repeat < 2; repeat++) {
+                    if (peekLength < 0) {
+                        assertEquals(data.charAt(position), input.peek());
+                    } else {
+                        final char[] chars = new char[peekLength];
+                        final int count = input.peek(chars);
+                        if (peekLength == 0) {
+                            assertEquals(0, count);
+                        } else {
+                            assertTrue(count > 0 && count <= Math.min(peekLength, data.length() - position));
+                            assertEquals(data.substring(position, position + count), new String(chars, 0, count));
+                        }
+                    }
+                    assertEquals(position, input.getPosition());
+                }
+                input.reset();
+                assertEquals(prefixLength, input.getPosition());
+                final int withinLimit = Math.min(markLimit, data.length() - prefixLength);
+                assertEquals(withinLimit, input.skip(withinLimit));
+                input.reset();
+                assertEquals(prefixLength, input.getPosition());
+                assertEquals(data.charAt(prefixLength), input.read());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testPeekDoesNotCreateMark(final int bufferSize) throws IOException {
+        for (final String data : new String[] { "", "abcdef" }) {
+            for (final int peekLength : new int[] { -1, 0, 1, 8 }) {
+                try (UnsynchronizedBufferedReader input = new UnsynchronizedBufferedReader(new StringReader(data), bufferSize)) {
+                    assertThrows(IOException.class, input::reset);
+                    if (peekLength < 0) {
+                        assertEquals(data.isEmpty() ? EOF : data.charAt(0), input.peek());
+                    } else {
+                        final char[] chars = new char[peekLength];
+                        final int count = input.peek(chars);
+                        final int expected = peekLength == 0 ? 0 : data.isEmpty() ? EOF : Math.min(peekLength, data.length());
+                        assertEquals(expected, count);
+                        if (count > 0) {
+                            assertEquals(data.substring(0, count), new String(chars, 0, count));
+                        }
+                    }
+                    assertEquals(0, input.getPosition());
+                    assertThrows(IOException.class, input::reset);
+                    assertEquals(data, IOUtils.toString(input));
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testPeekPreservesInvalidatedMark(final int bufferSize) throws IOException {
+        for (final int peekLength : new int[] { -1, 0, 1, 8 }) {
+            try (UnsynchronizedBufferedReader input = new UnsynchronizedBufferedReader(new StringReader(LINES), bufferSize)) {
+                input.mark(1);
+                assertEquals(bufferSize + 1, input.skip(bufferSize + 1));
+                assertThrows(IOException.class, input::reset);
+                if (peekLength < 0) {
+                    assertEquals(LINES.charAt(bufferSize + 1), input.peek());
+                } else {
+                    assertEquals(peekLength, input.peek(new char[peekLength]));
+                }
+                assertEquals(bufferSize + 1, input.getPosition());
+                assertThrows(IOException.class, input::reset);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { -1, 0, 1, 8 })
+    void testPeekPreservesMarkAtEndOfInput(final int peekLength) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abc"), 1);
+        reader.mark(3);
+        assertEquals(3, reader.skip(3));
+        if (peekLength < 0) {
+            assertEquals(EOF, reader.peek());
+        } else {
+            assertEquals(peekLength == 0 ? 0 : EOF, reader.peek(new char[peekLength]));
+        }
+        assertEquals(3, reader.getPosition());
+        reader.reset();
+        assertEquals(0, reader.getPosition());
+        assertEquals("abc", IOUtils.toString(reader));
+    }
+
+    @Test
+    void testPeekRestoresMarkLimit() throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("0123456789abcdef") {
+            @Override
+            public boolean ready() {
+                return false;
+            }
+        }, 2);
+        reader.mark(1);
+        assertEquals('0', reader.read());
+        final char[] chars = new char[8];
+        assertEquals(1, reader.peek(chars));
+        assertEquals('1', chars[0]);
+        reader.reset();
+        assertEquals(0, reader.getPosition());
+        assertEquals(3, reader.skip(3));
+        assertThrows(IOException.class, reader::reset);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 3, 8 })
+    void testPeekPreservesMarkWithDeferredLineFeed(final int bufferSize) throws IOException {
+        for (final boolean markBeforeLine : new boolean[] { false, true }) {
+            for (final int peekLength : new int[] { -1, 0, 1, 8 }) {
+                final DeferredTailReader source = new DeferredTailReader("abc", "\nZ");
+                try (UnsynchronizedBufferedReader input = new UnsynchronizedBufferedReader(source, bufferSize)) {
+                    if (markBeforeLine) {
+                        input.mark(16);
+                    }
+                    assertEquals("abc", input.readLine());
+                    if (!markBeforeLine) {
+                        input.mark(2);
+                    }
+                    source.tailReady = true;
+                    if (peekLength < 0) {
+                        assertEquals('Z', input.peek());
+                    } else {
+                        final char[] chars = new char[peekLength];
+                        assertEquals(peekLength == 0 ? 0 : 1, input.peek(chars));
+                        if (peekLength > 0) {
+                            assertEquals('Z', chars[0]);
+                        }
+                    }
+                    assertEquals(4, input.getPosition());
+                    assertEquals('Z', input.read());
+                    assertEquals(6, input.getPosition());
+                    assertEquals(EOF, input.peek());
+                    input.reset();
+                    assertEquals(markBeforeLine ? 0 : 4, input.getPosition());
+                    if (markBeforeLine) {
+                        assertEquals("abc", input.readLine());
+                    }
+                    assertEquals('Z', input.read());
+                    assertEquals(6, input.getPosition());
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { -1, 8 })
+    void testPeekRestoresStateAfterReadFailure(final int peekLength) throws IOException {
+        final IOException failure = new IOException("Peek failure");
+        for (final boolean marked : new boolean[] { false, true }) {
+            final StringReader source = new StringReader("abcdefghijk") {
+                private int position;
+                private boolean failed;
+
+                @Override
+                public int read(final char[] chars, final int offset, final int length) throws IOException {
+                    final int failurePosition = peekLength < 0 ? 3 : 4;
+                    if (!failed && position == failurePosition) {
+                        failed = true;
+                        throw failure;
+                    }
+                    final int count = super.read(chars, offset, failed ? length : Math.min(length, failurePosition - position));
+                    if (count > 0) {
+                        position += count;
+                    }
+                    return count;
+                }
+            };
+            try (UnsynchronizedBufferedReader input = new UnsynchronizedBufferedReader(source, 3)) {
+                assertEquals('a', input.read());
+                if (marked) {
+                    input.mark(2);
+                }
+                assertEquals(2, input.skip(2));
+                assertSame(failure, assertThrows(IOException.class, () -> {
+                    if (peekLength < 0) {
+                        input.peek();
+                    } else {
+                        input.peek(new char[peekLength]);
+                    }
+                }));
+                assertEquals(3, input.getPosition());
+                assertEquals('d', input.peek());
+                assertEquals(3, input.getPosition());
+                assertEquals('d', input.read());
+                assertEquals(4, input.getPosition());
+                if (marked) {
+                    input.reset();
+                    assertEquals(1, input.getPosition());
+                    assertEquals('b', input.read());
+                } else {
+                    assertThrows(IOException.class, input::reset);
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { -1, 8 })
+    void testPeekPreservesDeferredLineFeedAfterReadFailure(final int peekLength) throws IOException {
+        final DeferredTailReader source = new DeferredTailReader("abc", "\nZ");
+        reader = new UnsynchronizedBufferedReader(source, 1);
+        reader.mark(16);
+        assertEquals("abc", reader.readLine());
+        source.tailReady = true;
+        source.failNextRead = true;
+        assertThrows(IOException.class, () -> {
+            if (peekLength < 0) {
+                reader.peek();
+            } else {
+                reader.peek(new char[peekLength]);
+            }
+        });
+        assertEquals(4, reader.getPosition());
+        assertEquals('Z', reader.read());
+        assertEquals(6, reader.getPosition());
+        reader.reset();
+        assertEquals(0, reader.getPosition());
+        assertEquals("abc", reader.readLine());
+        assertEquals('Z', reader.read());
+    }
+
+    @Test
+    void testInvalidPeekRequestsPreserveMark() throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abc"), 1);
+        reader.mark(3);
+        assertEquals('a', reader.read());
+        assertThrows(NullPointerException.class, () -> reader.peek(null));
+        assertEquals(1, reader.getPosition());
+        reader.reset();
+        assertEquals(0, reader.getPosition());
+        reader.close();
+        assertThrows(IOException.class, reader::peek);
+        assertThrows(IOException.class, () -> reader.peek(new char[0]));
+        assertThrows(IOException.class, () -> reader.peek(new char[1]));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { -1, 8 })
+    void testPeekRestoresConsumedLineFeedAfterReadFailure(final int peekLength) throws IOException {
+        final IOException failure = new IOException("Failure after deferred LF");
+        final StringReader source = new StringReader("a\r\nZ") {
+            private int position;
+            private boolean failed;
+
+            @Override
+            public int read(final char[] chars, final int offset, final int length) throws IOException {
+                if (position == 3 && !failed) {
+                    failed = true;
+                    throw failure;
+                }
+                final int count = super.read(chars, offset, Math.min(1, length));
+                if (count > 0) {
+                    position += count;
+                }
+                return count;
+            }
+
+            @Override
+            public boolean ready() {
+                return false;
+            }
+        };
+        reader = new UnsynchronizedBufferedReader(source, 1);
+        reader.mark(4);
+        assertEquals("a", reader.readLine());
+        assertEquals(2, reader.getPosition());
+        assertSame(failure, assertThrows(IOException.class, () -> {
+            if (peekLength < 0) {
+                reader.peek();
+            } else {
+                reader.peek(new char[peekLength]);
+            }
+        }));
+        assertEquals(2, reader.getPosition());
+        assertEquals('Z', reader.read());
+        assertEquals(4, reader.getPosition());
+        reader.reset();
+        assertEquals(0, reader.getPosition());
+        assertEquals("a", reader.readLine());
+        assertEquals('Z', reader.read());
+        assertEquals(4, reader.getPosition());
+    }
+
     /**
      * Tests {@link UnsynchronizedBufferedReader#read()}.
      *

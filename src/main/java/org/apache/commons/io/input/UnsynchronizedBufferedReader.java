@@ -271,19 +271,24 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
     /**
      * Returns the next character in the current reader without consuming it. So the next call to {@link #read()} will still return this value.
      *
+     * <p>
+     * Preserves any existing mark and does not create a mark if none was set.
+     * </p>
+     *
      * @return The next character.
      * @throws IOException If an I/O error occurs.
      */
     public int peek() throws IOException {
-        mark(skipLF ? 2 : 1);
-        final int c = read();
-        reset();
-        return c;
+        return peek(null, 1);
     }
 
     /**
      * Populates the buffer with up to {@code buf.length} characters from this reader without consuming them. The next call to {@link #read()} will
      * still return the next value.
+     *
+     * <p>
+     * Preserves any existing mark and does not create a mark if none was set.
+     * </p>
      *
      * @param buf The buffer to fill for the look ahead.
      * @return The number of characters peeked, or {@code -1} if no characters are available because the end of the reader has been reached.
@@ -291,11 +296,44 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
      * @throws IOException If an I/O error occurs.
      */
     public int peek(final char[] buf) throws IOException {
-        final int n = buf.length;
-        mark(skipLF && n > 0 ? (int) Math.min(n + 1L, Integer.MAX_VALUE) : n);
-        final int c = read(buf, 0, n);
-        reset();
-        return c;
+        return peek(buf, buf.length);
+    }
+
+    /**
+     * Reads ahead while preserving the current position and the caller's mark.
+     *
+     * @param buffer The buffer to fill, or {@code null} to peek at a single character.
+     * @param length The maximum number of characters to peek.
+     * @return The character peeked if {@code buffer} is {@code null}, otherwise the number of characters peeked, or {@code -1} at end of input.
+     * @throws IOException If an I/O error occurs.
+     */
+    private int peek(final char[] buffer, final int length) throws IOException {
+        checkOpen();
+        if (length == 0) {
+            return 0;
+        }
+        final boolean marked = mark != -1;
+        final int offset = marked ? bufPos - mark : 0;
+        final int savedMarkLimit = markLimit;
+        final long savedPos = pos;
+        final boolean savedSkipLF = skipLF;
+        if (!marked) {
+            mark = bufPos;
+        }
+        // Retain both the caller's marked data and the peeked data, including a pending LF.
+        markLimit = (int) Math.min(Integer.MAX_VALUE, Math.max(markLimit, offset + (long) length + (skipLF ? 1 : 0)));
+        try {
+            return buffer == null ? read() : read(buffer, 0, length);
+        } finally {
+            // Compaction may have moved the mark while reading ahead.
+            bufPos = mark + offset;
+            if (!marked) {
+                mark = -1;
+            }
+            markLimit = savedMarkLimit;
+            pos = savedPos;
+            skipLF = savedSkipLF;
+        }
     }
 
     /**
