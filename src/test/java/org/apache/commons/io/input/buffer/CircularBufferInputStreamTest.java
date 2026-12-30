@@ -16,8 +16,11 @@
  */
 package org.apache.commons.io.input.buffer;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -25,6 +28,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Random;
 
+import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -51,6 +55,17 @@ class CircularBufferInputStreamTest {
     }
 
     @Test
+    void testAvailableIncludesBuffer() throws IOException {
+        try (CircularBufferInputStream cbis = new CircularBufferInputStream(new ByteArrayInputStream(new byte[] { 1, 2, 3, 4, 5, 6 }), 4)) {
+            assertEquals(6, cbis.available());
+            for (int remaining = 5; remaining >= 0; remaining--) {
+                assertNotEquals(IOUtils.EOF, cbis.read());
+                assertEquals(remaining, cbis.available());
+            }
+        }
+    }
+
+    @Test
     void testIO683() throws IOException {
         final byte[] buffer = {0, 1, -2, -2, -1, 4};
         try (ByteArrayInputStream bais = new ByteArrayInputStream(buffer); CircularBufferInputStream cbis = new CircularBufferInputStream(bais)) {
@@ -61,6 +76,17 @@ class CircularBufferInputStreamTest {
                 i++;
             }
             assertEquals(buffer.length, i, "Should have read all the bytes");
+        }
+    }
+
+    @Test
+    void testMarkNotSupported() throws IOException {
+        try (CircularBufferInputStream cbis = new CircularBufferInputStream(new ByteArrayInputStream(new byte[] { 1, 2, 3, 4, 5, 6 }), 4)) {
+            assertFalse(cbis.markSupported());
+            cbis.mark(6);
+            assertEquals(1, cbis.read());
+            assertThrows(IOException.class, cbis::reset);
+            assertArrayEquals(new byte[] { 2, 3, 4, 5, 6 }, IOUtils.toByteArray(cbis));
         }
     }
 
@@ -98,5 +124,24 @@ class CircularBufferInputStreamTest {
             }
         }
         assertTrue(true, "Test finished OK");
+    }
+
+    @Test
+    void testSkip() throws IOException {
+        try (CircularBufferInputStream cbis = new CircularBufferInputStream(new ByteArrayInputStream(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }), 4)) {
+            assertEquals(0, cbis.skip(-1));
+            assertEquals(0, cbis.skip(0));
+            // Nothing is buffered yet
+            assertEquals(1, cbis.skip(1));
+            // Buffers 2, 3, 4, 5
+            assertEquals(2, cbis.read());
+            assertEquals(2, cbis.skip(2));
+            assertEquals(5, cbis.read());
+            assertEquals(6, cbis.read());
+            // Only 7 and 8 are left
+            assertEquals(2, cbis.skip(10));
+            assertEquals(0, cbis.skip(10));
+            assertEquals(IOUtils.EOF, cbis.read());
+        }
     }
 }

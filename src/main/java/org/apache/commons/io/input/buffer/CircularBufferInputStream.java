@@ -70,6 +70,19 @@ public class CircularBufferInputStream extends FilterInputStream {
         this.eof = false;
     }
 
+    /**
+     * Returns an estimate of the number of bytes that can be read without blocking: the bytes in the internal buffer plus the bytes available from the
+     * underlying input stream.
+     *
+     * @return an estimate of the number of bytes that can be read without blocking.
+     * @throws IOException in case of an error while calling the underlying input stream.
+     */
+    @Override
+    public int available() throws IOException {
+        final long available = (long) buffer.getCurrentNumberOfBytes() + in.available();
+        return (int) Math.min(available, Integer.MAX_VALUE);
+    }
+
     @Override
     public void close() throws IOException {
         super.close();
@@ -115,6 +128,26 @@ public class CircularBufferInputStream extends FilterInputStream {
         return buffer.hasBytes();
     }
 
+    /**
+     * Does nothing, this class does not support mark and reset because the underlying input stream is usually ahead of this stream.
+     *
+     * @param readLimit ignored.
+     */
+    @Override
+    public void mark(final int readLimit) {
+        // noop
+    }
+
+    /**
+     * Always returns {@code false}.
+     *
+     * @return {@code false}.
+     */
+    @Override
+    public boolean markSupported() {
+        return false;
+    }
+
     @Override
     public int read() throws IOException {
         if (!haveBytes(1)) {
@@ -135,6 +168,38 @@ public class CircularBufferInputStream extends FilterInputStream {
         final int result = Math.min(length, buffer.getCurrentNumberOfBytes());
         for (int i = 0; i < result; i++) {
             targetBuffer[offset + i] = buffer.read();
+        }
+        return result;
+    }
+
+    /**
+     * Always throws an {@link IOException}, this class does not support mark and reset.
+     *
+     * @throws IOException Always thrown.
+     */
+    @Override
+    public void reset() throws IOException {
+        throw new IOException("mark/reset not supported");
+    }
+
+    /**
+     * Skips over bytes in the internal buffer, or in the underlying input stream if the buffer is empty.
+     *
+     * @param count the number of bytes to skip.
+     * @return the actual number of bytes skipped, which may be less than requested.
+     * @throws IOException in case of an error while skipping in the underlying input stream.
+     */
+    @Override
+    public long skip(final long count) throws IOException {
+        if (count <= 0) {
+            return 0;
+        }
+        if (!buffer.hasBytes()) {
+            return super.skip(count);
+        }
+        final int result = (int) Math.min(count, buffer.getCurrentNumberOfBytes());
+        for (int i = 0; i < result; i++) {
+            buffer.read();
         }
         return result;
     }
