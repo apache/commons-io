@@ -390,7 +390,7 @@ public final class UnsynchronizedBufferedInputStream extends UnsynchronizedFilte
      * Skips {@code amount} number of bytes in this stream. Subsequent {@code read()}'s will not return these bytes unless {@code reset()} is used.
      *
      * @param amount The number of bytes to skip. {@code skip} does nothing and returns 0 if {@code amount} is less than zero.
-     * @return The number of bytes actually skipped.
+     * @return The number of bytes actually skipped, which may be less than {@code amount}.
      * @throws IOException Thrown if this stream is closed or another IOException occurs.
      */
     @Override
@@ -415,17 +415,18 @@ public final class UnsynchronizedBufferedInputStream extends UnsynchronizedFilte
             pos += (int) amount;
             return amount;
         }
-        int read = count - pos;
+        long read = count - pos;
         pos = count;
 
-        if (markPos != IOUtils.EOF && amount <= markLimit) {
+        // The actual skip may stay within the mark limit even for a larger request.
+        if (markPos != IOUtils.EOF) {
             if (fillBuffer(localIn, localBuf) == IOUtils.EOF) {
                 return read;
             }
             if (count - pos >= amount - read) {
                 // (int count - int pos) here is always an int so (amount - read) is also in the int range if the above test is true.
                 // We can safely cast to int and avoid static analysis warnings.
-                pos += (int) amount - read;
+                pos += (int) (amount - read);
                 return amount;
             }
             // Couldn't get all the bytes, skip what we read

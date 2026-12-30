@@ -32,6 +32,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -662,6 +663,118 @@ class UnsynchronizedBufferedInputStreamTest {
         bufin.mark(5);
         bufin.skip(6);
         bufin.reset();
+    }
+
+    @Test
+    void testSkipDelegatesAfterMarkInvalidation() throws IOException {
+        final String data = "0123456789";
+        final AtomicLong requestedSkip = new AtomicLong();
+        final ByteArrayInputStream source = new ByteArrayInputStream(data.getBytes(StandardCharsets.US_ASCII)) {
+            @Override
+            public long skip(final long amount) {
+                requestedSkip.set(amount);
+                return super.skip(amount);
+            }
+        };
+        try (UnsynchronizedBufferedInputStream input = builder().setInputStream(source).setBufferSize(2).get()) {
+            input.mark(1);
+            assertEquals('0', input.read());
+            assertEquals('1', input.read());
+            assertEquals('2', input.read());
+            assertEquals(7, input.skip(Long.MAX_VALUE));
+            assertEquals(Long.MAX_VALUE - 1, requestedSkip.get());
+            assertThrows(IOException.class, input::reset);
+            assertEquals(-1, input.read());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = { 5, Long.MAX_VALUE })
+    void testSkipDelegatesWithoutMark(final long amount) throws IOException {
+        final String data = "0123456789";
+        final AtomicInteger skipCalls = new AtomicInteger();
+        final AtomicLong requestedSkip = new AtomicLong();
+        final ByteArrayInputStream source = new ByteArrayInputStream(data.getBytes(StandardCharsets.US_ASCII)) {
+            @Override
+            public long skip(final long request) {
+                skipCalls.incrementAndGet();
+                requestedSkip.set(request);
+                return super.skip(request);
+            }
+        };
+        try (UnsynchronizedBufferedInputStream input = builder().setInputStream(source).setBufferSize(4).get()) {
+            final long expected = Math.min(amount, data.length());
+            assertEquals(expected, input.skip(amount));
+            assertEquals(1, skipCalls.get());
+            assertEquals(amount, requestedSkip.get());
+            assertEquals(expected == data.length() ? -1 : data.charAt((int) expected), input.read());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = { 5, Long.MAX_VALUE })
+    void testSkipPreservesMarkWithShortSourceSkip(final long amount) throws IOException {
+        final String data = "01234567";
+        final AtomicInteger skipCalls = new AtomicInteger();
+        final ByteArrayInputStream source = new ByteArrayInputStream(data.getBytes(StandardCharsets.US_ASCII)) {
+            @Override
+            public long skip(final long request) {
+                skipCalls.incrementAndGet();
+                return super.skip(Math.min(2, request));
+            }
+        };
+        try (UnsynchronizedBufferedInputStream input = builder().setInputStream(source).setBufferSize(4).get()) {
+            input.mark(4);
+            final long skipped = input.skip(amount);
+            assertTrue(skipped > 0 && skipped <= 4);
+            assertEquals(data.length() - skipped, input.available());
+            assertEquals(0, skipCalls.get());
+            input.reset();
+            for (int i = 0; i < skipped; i++) {
+                assertEquals(data.charAt(i), input.read());
+            }
+            assertEquals(data.charAt((int) skipped), input.read());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "4, 3, 0, 4, 5",
+        "4, 3, 0, 3, 4",
+        "2, 3, 1, 4, 5",
+        "2, 3, 1, 2, 3",
+        "1, 3, 0, 4, 9223372036854775807",
+        "3, 7, 1, 8, 9",
+        "8, 7, 2, 8, 9223372036854775807",
+        "4, 0, 0, 4, 5",
+        "4, 4, 4, 4, 5"
+    })
+    void testSkipRequestExceedingMarkLimit(final int bufferSize, final int sourceLength, final int prefixLength, final int markLimit, final long amount)
+            throws IOException {
+        final byte[] data = "0123456789".substring(0, sourceLength).getBytes(StandardCharsets.US_ASCII);
+        try (UnsynchronizedBufferedInputStream input = builder().setInputStream(new ByteArrayInputStream(data)).setBufferSize(bufferSize).get()) {
+            for (int i = 0; i < prefixLength; i++) {
+                assertEquals(data[i], input.read());
+            }
+            input.mark(markLimit);
+            final long skipped = input.skip(amount);
+            assertTrue(skipped >= 0 && skipped <= sourceLength - prefixLength);
+            assertEquals(sourceLength - prefixLength - skipped, input.available());
+            if (prefixLength < sourceLength) {
+                assertTrue(skipped > 0);
+            }
+            input.reset();
+            for (int i = 0; i < skipped; i++) {
+                assertEquals(data[prefixLength + i], input.read());
+            }
+            input.reset();
+            assertArrayEquals(Arrays.copyOfRange(data, prefixLength, data.length), IOUtils.toByteArray(input));
+            input.reset();
+            for (int i = prefixLength; i < data.length; i++) {
+                assertEquals(data[i], input.read());
+            }
+            assertEquals(-1, input.read());
+        }
     }
 
     /**

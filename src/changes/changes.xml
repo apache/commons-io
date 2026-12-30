@@ -171,6 +171,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Fix UnsynchronizedBufferedReader.readLine() character position tracking across buffer refills and at end of input, including line terminators.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Avoid premature buffer growth in UnsynchronizedBufferedInputStream and UnsynchronizedBufferedReader when preserving a mark.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">[javadoc] Correct UnsynchronizedBufferedReader.peek(char[]) return value documentation.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Fix UnsynchronizedBufferedInputStream.skip(long) mark/reset handling when a skip request exceeds the mark limit.</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add IOConsumer.accept(IOConsumer, T) (#846).</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add UnsynchronizedBufferedReader.unwrap() (#850).</action>
