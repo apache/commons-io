@@ -40,7 +40,7 @@ import org.apache.commons.io.build.AbstractStreamBuilder;
  * </p>
  *
  * <pre>
- * UnsynchronizedBufferedInputStream s = new UnsynchronizedBufferedInputStream.Builder().
+ * UnsynchronizedBufferedInputStream s = new UnsynchronizedBufferedInputStream.Builder()
  *   .setInputStream(new FileInputStream(&quot;file.java&quot;))
  *   .setBufferSize(8192)
  *   .get();
@@ -64,7 +64,7 @@ public final class UnsynchronizedBufferedInputStream extends UnsynchronizedFilte
      * Using File IO:
      * </p>
      * <pre>{@code
-     * UnsynchronizedBufferedInputStream s = UnsynchronizedBufferedInputStream.builder()
+     * UnsynchronizedBufferedInputStream s = new UnsynchronizedBufferedInputStream.Builder()
      *   .setFile(file)
      *   .setBufferSize(8192)
      *   .get();}
@@ -73,7 +73,7 @@ public final class UnsynchronizedBufferedInputStream extends UnsynchronizedFilte
      * Using NIO Path:
      * </p>
      * <pre>{@code
-     * UnsynchronizedBufferedInputStream s = UnsynchronizedBufferedInputStream.builder()
+     * UnsynchronizedBufferedInputStream s = new UnsynchronizedBufferedInputStream.Builder()
      *   .setPath(path)
      *   .setBufferSize(8192)
      *   .get();}

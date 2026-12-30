@@ -755,6 +755,90 @@ class UnsynchronizedBufferedReaderTest {
         assertTrue(LINES.substring(500, 1000).equals(new String(buf, 0, 500)));
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { 2, 8 })
+    void testSkipAfterPositionSaturates(final int bufferSize) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abcdef"), bufferSize);
+        // Exercise saturation without consuming Long.MAX_VALUE characters.
+        assertEquals(Long.MAX_VALUE - 1, reader.incPos(Long.MAX_VALUE - 1));
+        assertEquals('a', reader.read());
+        assertEquals(Long.MAX_VALUE, reader.getPosition());
+        assertEquals(2, reader.skip(2));
+        assertEquals(Long.MAX_VALUE, reader.getPosition());
+        assertEquals('d', reader.read());
+        assertEquals(2, reader.skip(Long.MAX_VALUE));
+        assertEquals(Long.MAX_VALUE, reader.getPosition());
+        assertEquals(0, reader.skip(1));
+        assertEquals(Long.MAX_VALUE, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 2, 8 })
+    void testSkipAfterResetReturnsCount(final int bufferSize) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abcdef"), bufferSize);
+        assertEquals('a', reader.read());
+        reader.mark(5);
+        assertEquals(4, reader.skip(4));
+        assertEquals(5, reader.getPosition());
+        reader.reset();
+        assertEquals(1, reader.getPosition());
+        assertEquals(2, reader.skip(2));
+        assertEquals(3, reader.getPosition());
+        assertEquals('d', reader.read());
+        reader.reset();
+        assertEquals(1, reader.getPosition());
+        assertEquals(5, reader.skip(Long.MAX_VALUE));
+        assertEquals(6, reader.getPosition());
+    }
+
+    @Test
+    void testSkipClosed() throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abcdef"));
+        reader.close();
+        assertThrows(IOException.class, () -> reader.skip(1));
+        assertThrows(IOException.class, () -> reader.skip(0));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 2, 8 })
+    void testSkipPastEndReturnsRemainingCount(final int bufferSize) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abcdef"), bufferSize);
+        assertEquals('a', reader.read());
+        assertEquals(5, reader.skip(Long.MAX_VALUE));
+        assertEquals(6, reader.getPosition());
+        assertEquals(EOF, reader.read());
+        assertEquals(0, reader.skip(1));
+        assertEquals(6, reader.getPosition());
+        assertEquals(0, reader.skip(Long.MAX_VALUE));
+        assertEquals(6, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 2, 8 })
+    void testSkipReturnsCount(final int bufferSize) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abcdef"), bufferSize);
+        assertEquals('a', reader.read());
+        assertEquals(2, reader.skip(2));
+        assertEquals(3, reader.getPosition());
+        assertEquals('d', reader.read());
+        assertEquals(1, reader.skip(1));
+        assertEquals(5, reader.getPosition());
+        assertEquals('f', reader.read());
+        assertEquals(6, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 2, 8 })
+    void testSkipZeroAndNegativeDoNotAdvance(final int bufferSize) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abcdef"), bufferSize);
+        assertEquals('a', reader.read());
+        assertEquals(0, reader.skip(0));
+        assertEquals(1, reader.getPosition());
+        assertThrows(IllegalArgumentException.class, () -> reader.skip(-1));
+        assertEquals(1, reader.getPosition());
+        assertEquals('b', reader.read());
+    }
+
     /**
      * Tests {@link UnsynchronizedBufferedReader#skip(int)}.
      *
