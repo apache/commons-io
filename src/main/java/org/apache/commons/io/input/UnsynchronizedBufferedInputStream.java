@@ -20,6 +20,7 @@ package org.apache.commons.io.input;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.build.AbstractStreamBuilder;
@@ -207,16 +208,7 @@ public final class UnsynchronizedBufferedInputStream extends UnsynchronizedFilte
             return result;
         }
         if (markPos == 0 && markLimit > localBuf.length) {
-            /* Increase buffer size to accommodate the readLimit */
-            int newLength = localBuf.length * 2;
-            if (newLength > markLimit) {
-                newLength = markLimit;
-            }
-            final byte[] newbuf = new byte[newLength];
-            System.arraycopy(localBuf, 0, newbuf, 0, localBuf.length);
-            // Reassign buffer, which will invalidate any local references
-            // FIXME: what if buffer was null?
-            localBuf = buffer = newbuf;
+            localBuf = buffer = Arrays.copyOf(localBuf, Input.nextBufferLength(localBuf.length, markLimit));
         } else if (markPos > 0) {
             System.arraycopy(localBuf, markPos, localBuf, 0, localBuf.length - markPos);
         }

@@ -25,6 +25,7 @@ import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.Reader;
+import java.util.Arrays;
 
 import org.apache.commons.io.IOUtils;
 
@@ -154,14 +155,7 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
             return result;
         }
         if (mark == 0 && markLimit > buf.length) {
-            /* the only way to make room when mark=0 is by growing the buffer */
-            int newLength = buf.length * 2;
-            if (newLength > markLimit) {
-                newLength = markLimit;
-            }
-            final char[] newbuf = new char[newLength];
-            System.arraycopy(buf, 0, newbuf, 0, buf.length);
-            buf = newbuf;
+            buf = Arrays.copyOf(buf, Input.nextBufferLength(buf.length, markLimit));
         } else if (mark > 0) {
             /* make room by shifting the buffered data to left mark positions */
             System.arraycopy(buf, mark, buf, 0, buf.length - mark);

@@ -251,6 +251,20 @@ class UnsynchronizedBufferedReaderTest {
         assertThrows(IllegalArgumentException.class, () -> new UnsynchronizedBufferedReader(new StringReader(""), -1));
     }
 
+    @Test
+    void testMarkAcrossBufferGrowth() throws IOException {
+        try (UnsynchronizedBufferedReader input = new UnsynchronizedBufferedReader(new StringReader("12345"), 2)) {
+            input.mark(5);
+            for (int i = 0; i < 5; i++) {
+                assertEquals('1' + i, input.read());
+            }
+            input.reset();
+            for (int i = 0; i < 5; i++) {
+                assertEquals('1' + i, input.read());
+            }
+        }
+    }
+
     /**
      * Tests {@link UnsynchronizedBufferedReader#mark(int)}.
      *

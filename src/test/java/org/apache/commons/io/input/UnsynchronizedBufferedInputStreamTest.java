@@ -256,6 +256,21 @@ class UnsynchronizedBufferedInputStreamTest {
         assertThrows(NullPointerException.class, () -> builder().setInputStream(null));
     }
 
+    @Test
+    void testMarkAcrossBufferGrowth() throws IOException {
+        final byte[] data = { 1, 2, 3, 4, 5 };
+        try (UnsynchronizedBufferedInputStream input = builder().setInputStream(new ByteArrayInputStream(data)).setBufferSize(2).get()) {
+            input.mark(data.length);
+            for (final byte value : data) {
+                assertEquals(value, input.read());
+            }
+            input.reset();
+            for (final byte value : data) {
+                assertEquals(value, input.read());
+            }
+        }
+    }
+
     /**
      * Tests {@link UnsynchronizedBufferedInputStream#mark(int)}.
      *

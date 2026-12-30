@@ -50,6 +50,21 @@ final class Input {
     }
 
     /**
+     * Computes the next buffer length by doubling the current length up to the specified maximum.
+     *
+     * <p>
+     * Doubling in {@code long} arithmetic avoids integer overflow for lengths of 2<sup>30</sup> or greater.
+     * </p>
+     *
+     * @param length The current buffer length.
+     * @param maxLength The maximum buffer length, greater than {@code length}.
+     * @return The new buffer length.
+     */
+    static int nextBufferLength(final int length, final int maxLength) {
+        return (int) Math.min(length * 2L, maxLength);
+    }
+
+    /**
      * Converts an {@link InterruptedException} to an {@link InterruptedIOException}.
      * <p>
      * The cause of the returned InterruptedIOException is set to the original.
