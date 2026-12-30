@@ -101,7 +101,7 @@ public class CircularByteBuffer {
                     + targetBuffer.length + " bytes, but offset " + offset + " and length " + length
                     + " would require " + (offset + (long) length));
         }
-        if (currentNumberOfBytes + length > buffer.length) {
+        if (length > buffer.length - currentNumberOfBytes) {
             throw new IllegalStateException("No space available");
         }
         for (int i = 0; i < length; i++) {
@@ -170,7 +170,8 @@ public class CircularByteBuffer {
      * @see #getSpace()
      */
     public boolean hasSpace(final int count) {
-        return currentNumberOfBytes + count <= buffer.length;
+        // Subtract instead of adding: currentNumberOfBytes + count can exceed Integer.MAX_VALUE.
+        return count <= buffer.length - currentNumberOfBytes;
     }
 
     /**
@@ -265,10 +266,10 @@ public class CircularByteBuffer {
         if (length < 0 || length > buffer.length) {
             throw new IllegalArgumentException("Illegal length: " + length);
         }
-        if (targetOffset + length > targetBuffer.length) {
+        if (length > targetBuffer.length - targetOffset) {
             throw new IllegalArgumentException("The supplied byte array contains only "
-                    + targetBuffer.length + " bytes, but offset, and length would require "
-                    + (targetOffset + length - 1));
+                    + targetBuffer.length + " bytes, but offset " + targetOffset + " and length " + length
+                    + " would require " + (targetOffset + (long) length));
         }
         if (currentNumberOfBytes < length) {
             throw new IllegalStateException("Currently, there are only " + currentNumberOfBytes

@@ -148,6 +148,28 @@ class CircularByteBufferTest {
         assertTrue(cbb.hasSpace(1));
     }
 
+    /**
+     * Tests IO-898: {@code currentNumberOfBytes + count} must not overflow.
+     */
+    @Test
+    void testHasSpaceIntOverflow() {
+        final CircularByteBuffer cbb = new CircularByteBuffer(10);
+        assertTrue(cbb.hasSpace(10));
+        assertFalse(cbb.hasSpace(11));
+        assertFalse(cbb.hasSpace(Integer.MAX_VALUE));
+        cbb.add((byte) 1);
+        assertTrue(cbb.hasSpace(9));
+        assertFalse(cbb.hasSpace(10));
+        assertFalse(cbb.hasSpace(Integer.MAX_VALUE - 1));
+        assertFalse(cbb.hasSpace(Integer.MAX_VALUE));
+        cbb.add(new byte[9], 0, 9);
+        assertTrue(cbb.hasSpace(0));
+        assertFalse(cbb.hasSpace(1));
+        assertFalse(cbb.hasSpace(Integer.MAX_VALUE - 10));
+        assertFalse(cbb.hasSpace(Integer.MAX_VALUE - 9));
+        assertFalse(cbb.hasSpace(Integer.MAX_VALUE));
+    }
+
     @Test
     void testPeekDoesNotMatchStaleBytesAfterWrap() {
         final CircularByteBuffer buffer = new CircularByteBuffer(4);
@@ -226,5 +248,8 @@ class CircularByteBufferTest {
         assertThrows(IllegalArgumentException.class, () -> cbb.read(bytesOut, -1, 10));
         // targetOffset >= targetBuffer.length
         assertThrows(IllegalArgumentException.class, () -> cbb.read(bytesOut, 0, bytesOut.length + 1));
+        // targetOffset + length > targetBuffer.length
+        assertThrows(IllegalArgumentException.class, () -> cbb.read(bytesOut, 5, 6));
+        assertThrows(IllegalArgumentException.class, () -> cbb.read(bytesOut, bytesOut.length - 1, 2));
     }
 }
