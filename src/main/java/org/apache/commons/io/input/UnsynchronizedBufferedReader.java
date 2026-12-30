@@ -248,11 +248,12 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
     }
 
     /**
-     * Populates the buffer with the next {@code buf.length} characters in the current reader without consuming them. The next call to {@link #read()} will
+     * Populates the buffer with up to {@code buf.length} characters from this reader without consuming them. The next call to {@link #read()} will
      * still return the next value.
      *
      * @param buf The buffer to fill for the look ahead.
-     * @return The buffer itself.
+     * @return The number of characters peeked, or {@code -1} if no characters are available because the end of the reader has been reached.
+     *         Returns {@code 0} if {@code buf.length == 0}.
      * @throws IOException If an I/O error occurs.
      */
     public int peek(final char[] buf) throws IOException {
