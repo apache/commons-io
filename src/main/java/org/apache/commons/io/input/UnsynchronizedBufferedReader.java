@@ -89,6 +89,12 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
     private long pos;
     private long posMark;
 
+    /** Whether the optional LF following a CR still needs to be discarded. */
+    private boolean skipLF;
+
+    /** Whether an LF was pending at the last mark. */
+    private boolean markedSkipLF;
+
     /**
      * Constructs a new BufferedReader on the Reader {@code in}. The buffer gets the default size (8 KB).
      *
@@ -172,6 +178,33 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
     }
 
     /**
+     * Discards the optional LF following a CR.
+     *
+     * @param blocking Whether refilling may block.
+     * @return {@code false} if a refill reached the end of input, otherwise {@code true}.
+     * @throws IOException If an I/O error occurs.
+     */
+    private boolean skipLineFeed(final boolean blocking) throws IOException {
+        if (skipLF) {
+            if (bufPos == end) {
+                if (!blocking && !in.ready()) {
+                    return true;
+                }
+                if (fillBuf() == EOF) {
+                    skipLF = false;
+                    return false;
+                }
+            }
+            skipLF = false;
+            if (buf[bufPos] == LF) {
+                bufPos++;
+                incPos(1);
+            }
+        }
+        return true;
+    }
+
+    /**
      * Gets the character position in the reader.
      * <p>
      * Returns {@link Long#MAX_VALUE} instead of overflowing.
@@ -220,6 +253,7 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
         this.markLimit = markLimit;
         mark = bufPos;
         posMark = pos;
+        markedSkipLF = skipLF;
     }
 
     /**
@@ -241,7 +275,7 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
      * @throws IOException If an I/O error occurs.
      */
     public int peek() throws IOException {
-        mark(1);
+        mark(skipLF ? 2 : 1);
         final int c = read();
         reset();
         return c;
@@ -258,7 +292,7 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
      */
     public int peek(final char[] buf) throws IOException {
         final int n = buf.length;
-        mark(n);
+        mark(skipLF && n > 0 ? (int) Math.min(n + 1L, Integer.MAX_VALUE) : n);
         final int c = read(buf, 0, n);
         reset();
         return c;
@@ -275,6 +309,9 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
     @Override
     public int read() throws IOException {
         checkOpen();
+        if (!skipLineFeed(true)) {
+            return EOF;
+        }
         /* Are there buffered characters available? */
         if (bufPos < end || fillBuf() != EOF) {
             incPos(1);
@@ -307,6 +344,9 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
         IOUtils.checkFromIndexSize(buffer, offset, length);
         if (length == 0) {
             return 0;
+        }
+        if (!skipLineFeed(true)) {
+            return EOF;
         }
         int outstanding = length;
         while (outstanding > 0) {
@@ -355,7 +395,8 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
      * {@code "\r\n"}, or the end of the reader. The string does not include the newline sequence.
      *
      * <p>
-     * The character position includes the line terminator, when present.
+     * The character position includes consumed line terminators. If the optional LF following a CR is not ready, it may be discarded and counted by a
+     * subsequent operation.
      * </p>
      *
      * @return The contents of the line or {@code null} if no characters were read before the end of the reader has been reached.
@@ -363,6 +404,9 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
      */
     public String readLine() throws IOException {
         checkOpen();
+        if (!skipLineFeed(true)) {
+            return null;
+        }
         /* has the underlying stream been exhausted? */
         if (bufPos == end && fillBuf() == EOF) {
             return null;
@@ -380,13 +424,10 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
             }
             if (ch == CR) {
                 final String res = new String(buf, bufPos, charPos - bufPos);
-                long charCount = res.length() + 1L;
                 bufPos = charPos + 1;
-                if ((bufPos < end || fillBuf() != EOF) && buf[bufPos] == LF) {
-                    bufPos++;
-                    charCount++;
-                }
-                incPos(charCount);
+                incPos(res.length() + 1L);
+                skipLF = true;
+                skipLineFeed(false);
                 return res;
             }
         }
@@ -401,10 +442,16 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
                 incPos(result.length() + 1L);
                 return result.toString();
             }
+            if (eol == CR) {
+                incPos(result.length() + 1L);
+                skipLF = true;
+                skipLineFeed(false);
+                return result.toString();
+            }
             // attempt to fill buffer
             if (fillBuf() == EOF) {
                 // characters or null.
-                incPos(result.length() + (eol == NUL ? 0L : 1L));
+                incPos(result.length());
                 return result.length() > 0 || eol != NUL ? result.toString() : null;
             }
             for (int charPos = bufPos; charPos < end; charPos++) {
@@ -441,6 +488,10 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
     /**
      * Tests whether this reader is ready to be read without blocking.
      *
+     * <p>
+     * A pending LF after a CR may be discarded without blocking, advancing the character position.
+     * </p>
+     *
      * @return {@code true} if this reader will not block when {@code read} is called, {@code false} if unknown or blocking will occur.
      * @throws IOException Thrown if this reader is closed or some other I/O error occurs.
      * @see #read()
@@ -450,7 +501,8 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
     @Override
     public boolean ready() throws IOException {
         checkOpen();
-        return end - bufPos > 0 || in.ready();
+        skipLineFeed(false);
+        return !skipLF && (end - bufPos > 0 || in.ready());
     }
 
     /**
@@ -468,6 +520,7 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
         }
         bufPos = mark;
         pos = posMark;
+        skipLF = markedSkipLF;
     }
 
     /**
@@ -489,6 +542,9 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
         }
         checkOpen();
         if (amount < 1) {
+            return 0;
+        }
+        if (!skipLineFeed(true)) {
             return 0;
         }
         if (end - bufPos >= amount) {

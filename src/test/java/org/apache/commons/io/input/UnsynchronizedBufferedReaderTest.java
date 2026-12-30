@@ -22,6 +22,7 @@ import static org.apache.commons.lang3.StringUtils.CR;
 import static org.apache.commons.lang3.StringUtils.LF;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -57,6 +58,54 @@ import org.junit.jupiter.params.provider.ValueSource;
  * </p>
  */
 class UnsynchronizedBufferedReaderTest {
+
+    /**
+     * Supplies a line ending in CR before making its remaining input ready.
+     */
+    private static final class DeferredTailReader extends StringReader {
+
+        private final int lineEnd;
+        private final int sourceLength;
+        private int sourcePosition;
+        private int readCalls;
+        private boolean tailReady;
+        private boolean failNextRead;
+
+        /**
+         * Constructs a source with a separately controlled tail.
+         *
+         * @param line The line before the CR terminator.
+         * @param tail The input after the CR terminator.
+         */
+        private DeferredTailReader(final String line, final String tail) {
+            super(line + CR + tail);
+            lineEnd = line.length() + 1;
+            sourceLength = lineEnd + tail.length();
+        }
+
+        @Override
+        public int read(final char[] chars, final int offset, final int length) throws IOException {
+            readCalls++;
+            if (sourcePosition >= lineEnd) {
+                assertTrue(tailReady, "Attempted to read input that is not ready after a complete line ending in CR");
+                if (failNextRead) {
+                    failNextRead = false;
+                    throw new IOException("Deferred input failure");
+                }
+            }
+            final int allowed = sourcePosition < lineEnd ? Math.min(length, lineEnd - sourcePosition) : length;
+            final int count = super.read(chars, offset, allowed);
+            if (count > 0) {
+                sourcePosition += count;
+            }
+            return count;
+        }
+
+        @Override
+        public boolean ready() {
+            return tailReady && sourcePosition < sourceLength;
+        }
+    }
 
     /** All line endings in the test fixture are LF (\n).  */
     private static final String LINES =
@@ -143,6 +192,17 @@ class UnsynchronizedBufferedReaderTest {
                 return super.read(buffer, offset, Math.min(chunkSize, length));
             }
         };
+    }
+
+    /**
+     * Creates deferred LF cases for the operations following a line ending in CR.
+     *
+     * @return The argument combinations.
+     */
+    private static Stream<Arguments> deferredLineFeedCases() {
+        return IntStream.of(1, 2, 3, 8).boxed().flatMap(bufferSize ->
+            Stream.of("\nZ", "Z", "").flatMap(tail ->
+                Stream.of("read", "bulk", "line", "skip", "peek", "peekArray").map(operation -> Arguments.of(bufferSize, tail, operation))));
     }
 
     private void assertLines(final String input, final int expectedEolLen, final String... expectedLines) throws IOException {
@@ -814,6 +874,194 @@ class UnsynchronizedBufferedReaderTest {
         assertThrows(IOException.class, () -> reader.read(nullCharArray, -1, -1));
         assertThrows(IOException.class, () -> reader.read(charArray, -1, 0));
         assertThrows(IOException.class, () -> reader.read(charArray, 0, -1));
+    }
+
+    @ParameterizedTest
+    @MethodSource("deferredLineFeedCases")
+    void testReadLineDoesNotWaitForOptionalLineFeed(final int bufferSize, final String tail, final String operation) throws IOException {
+        final DeferredTailReader source = new DeferredTailReader("abc", tail);
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        assertEquals("abc", reader.readLine());
+        assertEquals(4, reader.getPosition());
+        assertEquals(4, source.sourcePosition);
+        final int callsAfterLine = source.readCalls;
+        assertFalse(reader.ready());
+        assertEquals(0, reader.read(new char[0]));
+        assertEquals(0, reader.skip(0));
+        assertEquals(0, reader.peek(new char[0]));
+        assertEquals(4, reader.getPosition());
+        assertEquals(callsAfterLine, source.readCalls);
+        source.tailReady = true;
+        final int expected = tail.isEmpty() ? EOF : 'Z';
+        switch (operation) {
+        case "read":
+            assertEquals(expected, reader.read());
+            break;
+        case "bulk":
+            final char[] data = { '!', '!', '!' };
+            assertEquals(tail.isEmpty() ? EOF : 1, reader.read(data, 1, 1));
+            assertArrayEquals(new char[] { '!', tail.isEmpty() ? '!' : 'Z', '!' }, data);
+            break;
+        case "line":
+            assertEquals(tail.isEmpty() ? null : "Z", reader.readLine());
+            break;
+        case "skip":
+            assertEquals(tail.isEmpty() ? 0 : 1, reader.skip(3));
+            break;
+        case "peek":
+            assertEquals(expected, reader.peek());
+            assertEquals(4, reader.getPosition());
+            assertEquals(expected, reader.read());
+            break;
+        case "peekArray":
+            for (final int length : new int[] { 1, 2 }) {
+                final char[] peek = new char[length];
+                assertEquals(tail.isEmpty() ? EOF : 1, reader.peek(peek));
+                if (!tail.isEmpty()) {
+                    assertEquals('Z', peek[0]);
+                }
+                assertEquals(4, reader.getPosition());
+            }
+            assertEquals(expected, reader.read());
+            break;
+        default:
+            throw new IllegalArgumentException(operation);
+        }
+        assertEquals(4 + tail.length(), reader.getPosition());
+        assertEquals(EOF, reader.read());
+        assertEquals(4 + tail.length(), reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 3, 8 })
+    void testMarkBeforeDeferredLineFeed(final int bufferSize) throws IOException {
+        final DeferredTailReader source = new DeferredTailReader("abc", "\nZ");
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        reader.mark(16);
+        assertEquals("abc", reader.readLine());
+        assertEquals(4, reader.getPosition());
+        source.tailReady = true;
+        assertEquals('Z', reader.read());
+        assertEquals(6, reader.getPosition());
+        reader.reset();
+        assertEquals(0, reader.getPosition());
+        assertEquals("abc", reader.readLine());
+        assertEquals(5, reader.getPosition());
+        assertEquals('Z', reader.read());
+        assertEquals(6, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 3, 8 })
+    void testMarkAfterDeferredLineFeed(final int bufferSize) throws IOException {
+        final DeferredTailReader source = new DeferredTailReader("abc", "\nZ");
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        assertEquals("abc", reader.readLine());
+        reader.mark(4);
+        source.tailReady = true;
+        assertEquals('Z', reader.read());
+        assertEquals(6, reader.getPosition());
+        reader.reset();
+        assertEquals(4, reader.getPosition());
+        assertEquals('Z', reader.read());
+        assertEquals(6, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testReadyWithOnlyDeferredLineFeed(final int bufferSize) throws IOException {
+        final DeferredTailReader source = new DeferredTailReader("a", "\n");
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        assertEquals("a", reader.readLine());
+        final int callsAfterLine = source.readCalls;
+        source.tailReady = true;
+        assertFalse(reader.ready());
+        assertEquals(3, reader.getPosition());
+        assertEquals(callsAfterLine + 1, source.readCalls);
+        assertFalse(reader.ready());
+        assertEquals(callsAfterLine + 1, source.readCalls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testReadyWithDataAfterDeferredLineFeed(final int bufferSize) throws IOException {
+        final DeferredTailReader source = new DeferredTailReader("a", "\nZ");
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        assertEquals("a", reader.readLine());
+        source.tailReady = true;
+        assertTrue(reader.ready());
+        assertEquals(3, reader.getPosition());
+        assertEquals('Z', reader.peek());
+        assertEquals(3, reader.getPosition());
+        assertEquals('Z', reader.read());
+        assertEquals(4, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testDeferredLineFeedSurvivesReadFailure(final int bufferSize) throws IOException {
+        final DeferredTailReader source = new DeferredTailReader("a", "\nZ");
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        assertEquals("a", reader.readLine());
+        source.tailReady = true;
+        source.failNextRead = true;
+        assertThrows(IOException.class, reader::read);
+        assertEquals(2, reader.getPosition());
+        assertEquals('Z', reader.read());
+        assertEquals(4, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testInvalidRequestsPreserveDeferredLineFeed(final int bufferSize) throws IOException {
+        final DeferredTailReader source = new DeferredTailReader("a", "\nZ");
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        assertEquals("a", reader.readLine());
+        final int callsAfterLine = source.readCalls;
+        assertThrows(NullPointerException.class, () -> reader.read(null, 0, 1));
+        assertThrows(IndexOutOfBoundsException.class, () -> reader.read(new char[1], -1, 1));
+        assertThrows(IllegalArgumentException.class, () -> reader.skip(-1));
+        assertThrows(IllegalArgumentException.class, () -> reader.mark(-1));
+        assertEquals(callsAfterLine, source.readCalls);
+        assertEquals(2, reader.getPosition());
+        source.tailReady = true;
+        assertEquals('Z', reader.read());
+        assertEquals(4, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testClosedReaderWithDeferredLineFeed(final int bufferSize) throws IOException {
+        final DeferredTailReader source = new DeferredTailReader("a", "\nZ");
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        assertEquals("a", reader.readLine());
+        final int callsAfterLine = source.readCalls;
+        reader.close();
+        assertThrows(IOException.class, reader::read);
+        assertThrows(IOException.class, reader::readLine);
+        assertThrows(IOException.class, reader::ready);
+        assertThrows(IOException.class, () -> reader.read(new char[0]));
+        assertThrows(IOException.class, () -> reader.skip(0));
+        assertThrows(IOException.class, () -> reader.mark(1));
+        assertThrows(IOException.class, reader::reset);
+        assertEquals(callsAfterLine, source.readCalls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testDeferredLineFeedPositionSaturates(final int bufferSize) throws IOException {
+        final DeferredTailReader source = new DeferredTailReader("a", "\nZ");
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        reader.incPos(Long.MAX_VALUE - 3);
+        assertEquals("a", reader.readLine());
+        assertEquals(Long.MAX_VALUE - 1, reader.getPosition());
+        source.tailReady = true;
+        assertEquals('Z', reader.peek());
+        assertEquals(Long.MAX_VALUE - 1, reader.getPosition());
+        assertEquals('Z', reader.read());
+        assertEquals(Long.MAX_VALUE, reader.getPosition());
+        assertEquals(EOF, reader.read());
+        assertEquals(Long.MAX_VALUE, reader.getPosition());
     }
 
     /**
