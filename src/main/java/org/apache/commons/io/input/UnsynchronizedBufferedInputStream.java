@@ -208,11 +208,7 @@ public final class UnsynchronizedBufferedInputStream extends UnsynchronizedFilte
         }
         if (markPos == 0 && markLimit > localBuf.length) {
             /* Increase buffer size to accommodate the readLimit */
-            int newLength = localBuf.length * 2;
-            if (newLength > markLimit) {
-                newLength = markLimit;
-            }
-            final byte[] newbuf = new byte[newLength];
+            final byte[] newbuf = new byte[Input.growBufferLength(localBuf.length, markLimit)];
             System.arraycopy(localBuf, 0, newbuf, 0, localBuf.length);
             // Reassign buffer, which will invalidate any local references
             // FIXME: what if buffer was null?

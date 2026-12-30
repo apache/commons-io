@@ -50,6 +50,20 @@ final class Input {
     }
 
     /**
+     * Computes the new length of a buffer that grows to honor a mark limit: double the current length, capped at the mark limit.
+     * <p>
+     * The doubling uses {@code long} arithmetic because {@code length * 2} overflows an {@code int} when {@code length} is 2<sup>30</sup> or more.
+     * </p>
+     *
+     * @param length    The current buffer length.
+     * @param markLimit The mark limit, greater than {@code length}.
+     * @return The new buffer length.
+     */
+    static int growBufferLength(final int length, final int markLimit) {
+        return (int) Math.min(length * 2L, markLimit);
+    }
+
+    /**
      * Converts an {@link InterruptedException} to an {@link InterruptedIOException}.
      * <p>
      * The cause of the returned InterruptedIOException is set to the original.

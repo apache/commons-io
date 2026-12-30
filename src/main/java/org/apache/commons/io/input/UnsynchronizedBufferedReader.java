@@ -155,11 +155,7 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
         }
         if (mark == 0 && markLimit > buf.length) {
             /* the only way to make room when mark=0 is by growing the buffer */
-            int newLength = buf.length * 2;
-            if (newLength > markLimit) {
-                newLength = markLimit;
-            }
-            final char[] newbuf = new char[newLength];
+            final char[] newbuf = new char[Input.growBufferLength(buf.length, markLimit)];
             System.arraycopy(buf, 0, newbuf, 0, buf.length);
             buf = newbuf;
         } else if (mark > 0) {
