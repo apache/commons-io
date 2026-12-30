@@ -19,11 +19,18 @@ package org.apache.commons.io.input;
 import static org.apache.commons.io.input.UnsynchronizedByteArrayInputStream.END_OF_STREAM;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.reflect.Method;
 
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.Test;
@@ -519,6 +526,189 @@ class UnsynchronizedByteArrayInputStreamTest {
             is.reset();
             assertEquals(0, is.skip(0));
             assertEquals(END_OF_STREAM, is.read());
+        }
+    }
+
+    /**
+     * Tests IO-900: the bulk methods must have the signatures of the {@link InputStream} methods added in Java 9 and later, so that they override them when
+     * running on those versions. This class compiles on Java 8, so the methods cannot be annotated with {@code @Override}.
+     */
+    @Test
+    void testBulkMethodsOverrideInputStream() throws ReflectiveOperationException, IOException {
+        final Object[][] signatures = {
+            { "readAllBytes" },
+            { "readNBytes", byte[].class, int.class, int.class },
+            { "readNBytes", int.class },
+            { "skipNBytes", long.class },
+            { "transferTo", OutputStream.class } };
+        for (final Object[] signature : signatures) {
+            final String name = (String) signature[0];
+            final Class<?>[] parameterTypes = new Class<?>[signature.length - 1];
+            System.arraycopy(signature, 1, parameterTypes, 0, parameterTypes.length);
+            final Method method = UnsynchronizedByteArrayInputStream.class.getMethod(name, parameterTypes);
+            assertSame(UnsynchronizedByteArrayInputStream.class, method.getDeclaringClass(), name);
+            final Method superMethod;
+            try {
+                superMethod = InputStream.class.getMethod(name, parameterTypes);
+            } catch (final NoSuchMethodException e) {
+                // Java version without this InputStream method.
+                continue;
+            }
+            assertSame(superMethod.getReturnType(), method.getReturnType(), name);
+            // For transferTo, call through the InputStream method to check that it dispatches to this class.
+            final byte[] data = new byte[100_000];
+            try (UnsynchronizedByteArrayInputStream is = newStream(data)) {
+                if (name.equals("transferTo")) {
+                    final int[] writeCount = { 0 };
+                    final OutputStream out = new OutputStream() {
+
+                        @Override
+                        public void write(final byte[] b, final int off, final int len) {
+                            writeCount[0]++;
+                        }
+
+                        @Override
+                        public void write(final int b) {
+                            fail("Unexpected single byte write.");
+                        }
+                    };
+                    assertEquals((long) data.length, superMethod.invoke(is, out));
+                    // The InputStream implementation writes in chunks.
+                    assertEquals(1, writeCount[0]);
+                }
+            }
+        }
+    }
+
+    @Test
+    void testReadAllBytes() throws IOException {
+        final byte[] data = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        try (UnsynchronizedByteArrayInputStream is = newStream(data)) {
+            final byte[] all = is.readAllBytes();
+            assertArrayEquals(data, all);
+            assertNotSame(data, all);
+            assertEquals(0, is.available());
+            assertEquals(END_OF_STREAM, is.read());
+            assertEquals(0, is.readAllBytes().length);
+        }
+        try (UnsynchronizedByteArrayInputStream is = newStream(data, 2, 5)) {
+            assertEquals(2, is.read());
+            is.mark(0);
+            assertArrayEquals(new byte[] { 3, 4, 5, 6 }, is.readAllBytes());
+            assertEquals(0, is.readAllBytes().length);
+            is.reset();
+            assertArrayEquals(new byte[] { 3, 4, 5, 6 }, is.readAllBytes());
+        }
+        try (UnsynchronizedByteArrayInputStream is = newStream(IOUtils.EMPTY_BYTE_ARRAY)) {
+            assertEquals(0, is.readAllBytes().length);
+        }
+        // offset past the end of the data
+        try (UnsynchronizedByteArrayInputStream is = newStream(IOUtils.EMPTY_BYTE_ARRAY, 5, 5)) {
+            assertEquals(0, is.readAllBytes().length);
+        }
+        try (UnsynchronizedByteArrayInputStream is = newStream(data, 20, 5)) {
+            assertEquals(0, is.readAllBytes().length);
+        }
+    }
+
+    @Test
+    void testReadNBytesArray() throws IOException {
+        final byte[] data = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        try (UnsynchronizedByteArrayInputStream is = newStream(data, 2, 5)) {
+            final byte[] dest = new byte[8];
+            assertEquals(0, is.readNBytes(dest, 0, 0));
+            assertEquals(3, is.readNBytes(dest, 1, 3));
+            assertArrayEquals(new byte[] { 0, 2, 3, 4, 0, 0, 0, 0 }, dest);
+            // fewer bytes than requested remain
+            assertEquals(2, is.readNBytes(dest, 4, 4));
+            assertArrayEquals(new byte[] { 0, 2, 3, 4, 5, 6, 0, 0 }, dest);
+            // end of stream: 0, not -1
+            assertEquals(0, is.readNBytes(dest, 0, dest.length));
+            assertEquals(0, is.readNBytes(dest, 0, 0));
+            assertThrows(NullPointerException.class, () -> is.readNBytes(null, 0, 1));
+            assertThrows(IndexOutOfBoundsException.class, () -> is.readNBytes(dest, -1, 1));
+            assertThrows(IndexOutOfBoundsException.class, () -> is.readNBytes(dest, 0, -1));
+            assertThrows(IndexOutOfBoundsException.class, () -> is.readNBytes(dest, 1, dest.length));
+        }
+    }
+
+    @Test
+    void testReadNBytesInt() throws IOException {
+        final byte[] data = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        try (UnsynchronizedByteArrayInputStream is = newStream(data, 2, 5)) {
+            assertEquals(0, is.readNBytes(0).length);
+            assertArrayEquals(new byte[] { 2, 3, 4 }, is.readNBytes(3));
+            assertEquals(2, is.available());
+            assertThrows(IllegalArgumentException.class, () -> is.readNBytes(-1));
+            assertEquals(2, is.available());
+            // fewer bytes than requested remain
+            assertArrayEquals(new byte[] { 5, 6 }, is.readNBytes(Integer.MAX_VALUE));
+            assertEquals(0, is.readNBytes(1).length);
+            assertEquals(0, is.readNBytes(Integer.MAX_VALUE).length);
+            assertEquals(END_OF_STREAM, is.read());
+        }
+        // offset past the end of the data
+        try (UnsynchronizedByteArrayInputStream is = newStream(IOUtils.EMPTY_BYTE_ARRAY, 5, 5)) {
+            assertEquals(0, is.readNBytes(1).length);
+        }
+    }
+
+    @Test
+    void testSkipNBytes() throws IOException {
+        final byte[] data = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        try (UnsynchronizedByteArrayInputStream is = newStream(data, 2, 5)) {
+            is.skipNBytes(0);
+            is.skipNBytes(-1);
+            is.skipNBytes(Long.MIN_VALUE);
+            assertEquals(5, is.available());
+            is.skipNBytes(2);
+            assertEquals(4, is.read());
+            is.mark(0);
+            is.skipNBytes(2);
+            assertEquals(0, is.available());
+            is.skipNBytes(0);
+            assertThrows(EOFException.class, () -> is.skipNBytes(1));
+            is.reset();
+            // too many: moves to the end of the stream
+            assertThrows(EOFException.class, () -> is.skipNBytes(3));
+            assertEquals(0, is.available());
+            assertEquals(END_OF_STREAM, is.read());
+            is.reset();
+            assertThrows(EOFException.class, () -> is.skipNBytes(Long.MAX_VALUE));
+            assertEquals(0, is.available());
+        }
+        // offset past the end of the data
+        try (UnsynchronizedByteArrayInputStream is = newStream(IOUtils.EMPTY_BYTE_ARRAY, 5, 5)) {
+            is.skipNBytes(0);
+            assertThrows(EOFException.class, () -> is.skipNBytes(1));
+            assertEquals(0, is.available());
+        }
+    }
+
+    @Test
+    void testTransferTo() throws IOException {
+        final byte[] data = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        try (UnsynchronizedByteArrayInputStream is = newStream(data, 2, 5)) {
+            assertThrows(NullPointerException.class, () -> is.transferTo(null));
+            assertEquals(2, is.read());
+            is.mark(0);
+            final ByteArrayOutputStream out = new ByteArrayOutputStream();
+            assertEquals(4, is.transferTo(out));
+            assertArrayEquals(new byte[] { 3, 4, 5, 6 }, out.toByteArray());
+            assertEquals(0, is.available());
+            assertEquals(END_OF_STREAM, is.read());
+            // end of stream
+            assertEquals(0, is.transferTo(out));
+            assertEquals(4, out.size());
+            is.reset();
+            assertEquals(4, is.transferTo(out));
+            assertEquals(8, out.size());
+        }
+        // offset past the end of the data
+        try (UnsynchronizedByteArrayInputStream is = newStream(IOUtils.EMPTY_BYTE_ARRAY, 5, 5)) {
+            final ByteArrayOutputStream out = new ByteArrayOutputStream();
+            assertEquals(0, is.transferTo(out));
+            assertEquals(0, out.size());
         }
     }
 }

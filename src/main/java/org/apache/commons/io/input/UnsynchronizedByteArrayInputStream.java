@@ -17,8 +17,11 @@
 package org.apache.commons.io.input;
 
 import java.io.ByteArrayInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Arrays;
 import java.util.Objects;
 
 import org.apache.commons.io.IOUtils;
@@ -321,6 +324,76 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
         return actualLen;
     }
 
+    /**
+     * Reads all remaining bytes from this input stream.
+     * <p>
+     * This method copies directly from the underlying byte array. On Java 9 and later, it overrides {@code InputStream.readAllBytes()}; it is not annotated
+     * with {@code @Override} because this class compiles on Java 8.
+     * </p>
+     *
+     * @return A new byte array containing the remaining bytes, empty at the end of the stream.
+     * @since 2.23.0
+     */
+    // No @Override: the superclass method is new in Java 9.
+    public byte[] readAllBytes() {
+        if (offset >= eod) {
+            return IOUtils.EMPTY_BYTE_ARRAY;
+        }
+        final byte[] result = Arrays.copyOfRange(data, offset, eod);
+        offset = eod;
+        return result;
+    }
+
+    /**
+     * Reads up to {@code len} bytes from this input stream into the given array.
+     * <p>
+     * Unlike {@link #read(byte[], int, int)}, this method returns {@code 0} instead of {@code -1} at the end of the stream.
+     * </p>
+     * <p>
+     * This method copies directly from the underlying byte array. On Java 9 and later, it overrides {@code InputStream.readNBytes(byte[], int, int)}; it is not
+     * annotated with {@code @Override} because this class compiles on Java 8.
+     * </p>
+     *
+     * @param dest The destination array.
+     * @param off  The start offset in {@code dest}.
+     * @param len  The maximum number of bytes to read.
+     * @return The number of bytes read, which is less than {@code len} only when the end of the stream is reached.
+     * @throws NullPointerException      if {@code dest} is {@code null}.
+     * @throws IndexOutOfBoundsException if {@code off} or {@code len} are negative, or if {@code off + len} is greater than {@code dest.length}.
+     * @since 2.23.0
+     */
+    // No @Override: the superclass method is new in Java 9.
+    public int readNBytes(final byte[] dest, final int off, final int len) {
+        final int n = read(dest, off, len);
+        return n == END_OF_STREAM ? 0 : n;
+    }
+
+    /**
+     * Reads up to {@code len} bytes from this input stream.
+     * <p>
+     * This method copies directly from the underlying byte array. On Java 11 and later, it overrides {@code InputStream.readNBytes(int)}; it is not annotated
+     * with {@code @Override} because this class compiles on Java 8.
+     * </p>
+     *
+     * @param len The maximum number of bytes to read.
+     * @return A new byte array containing the bytes read, shorter than {@code len} only when the end of the stream is reached.
+     * @throws IllegalArgumentException if {@code len} is negative.
+     * @since 2.23.0
+     */
+    // No @Override: the superclass method is new in Java 11.
+    public byte[] readNBytes(final int len) {
+        if (len < 0) {
+            throw new IllegalArgumentException("len < 0");
+        }
+        final int actualLen = Math.min(len, available());
+        if (actualLen == 0) {
+            return IOUtils.EMPTY_BYTE_ARRAY;
+        }
+        final byte[] result = Arrays.copyOfRange(data, offset, offset + actualLen);
+        offset += actualLen;
+        return result;
+    }
+
     @SuppressWarnings("sync-override")
     @Override
     public void reset() {
@@ -354,5 +427,58 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
         final int actualSkip = (int) Math.min(n, eod - offset);
         offset += actualSkip;
         return actualSkip;
+    }
+
+    /**
+     * Skips exactly {@code n} bytes from this input stream.
+     * <p>
+     * If {@code n} is zero or negative, no bytes are skipped. If fewer than {@code n} bytes remain, this method moves to the end of the stream and throws an
+     * {@link EOFException}.
+     * </p>
+     * <p>
+     * On Java 12 and later, this method overrides {@code InputStream.skipNBytes(long)}; it is not annotated with {@code @Override} because this class compiles
+     * on Java 8.
+     * </p>
+     *
+     * @param n The number of bytes to skip.
+     * @throws EOFException if the end of the stream is reached before {@code n} bytes are skipped.
+     * @throws IOException  declared for compatibility with {@code InputStream.skipNBytes(long)}.
+     * @since 2.23.0
+     */
+    // No @Override: the superclass method is new in Java 12.
+    public void skipNBytes(final long n) throws IOException {
+        if (n <= 0) {
+            return;
+        }
+        final int available = available();
+        if (n > available) {
+            offset += available;
+            throw new EOFException();
+        }
+        offset += (int) n;
+    }
+
+    /**
+     * Writes all remaining bytes from this input stream to the given output stream.
+     * <p>
+     * This method writes directly from the underlying byte array in a single call to {@link OutputStream#write(byte[], int, int)}. On Java 9 and later, it
+     * overrides {@code InputStream.transferTo(OutputStream)}; it is not annotated with {@code @Override} because this class compiles on Java 8.
+     * </p>
+     *
+     * @param out The output stream.
+     * @return The number of bytes transferred.
+     * @throws NullPointerException if {@code out} is {@code null}.
+     * @throws IOException          if an I/O error occurs when writing.
+     * @since 2.23.0
+     */
+    // No @Override: the superclass method is new in Java 9.
+    public long transferTo(final OutputStream out) throws IOException {
+        Objects.requireNonNull(out, "out");
+        final int len = available();
+        if (len > 0) {
+            out.write(data, offset, len);
+            offset += len;
+        }
+        return len;
     }
 }
