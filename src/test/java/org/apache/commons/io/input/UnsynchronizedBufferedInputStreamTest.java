@@ -17,6 +17,7 @@
 
 package org.apache.commons.io.input;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -29,6 +30,11 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.file.PathUtils;
@@ -38,7 +44,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests {@link UnsynchronizedBufferedInputStream}.
@@ -59,6 +68,19 @@ class UnsynchronizedBufferedInputStreamTest {
     private InputStream isFile;
 
     byte[] ibuf = new byte[BUFFER_SIZE];
+
+    /**
+     * Creates combinations of buffer sizes, source read sizes, mark positions, and limits.
+     *
+     * @return The argument combinations.
+     */
+    private static Stream<Arguments> markGrowthCases() {
+        return IntStream.of(1, 2, 3, 8, 16).boxed().flatMap(bufferSize ->
+            IntStream.of(1, 2, bufferSize).distinct().boxed().flatMap(chunkSize ->
+                IntStream.of(0, 1, bufferSize - 1, bufferSize).distinct().boxed().flatMap(prefixLength ->
+                    IntStream.of(0, 1, Math.max(1, bufferSize - 1), bufferSize, bufferSize + 1, 2 * bufferSize, 2 * bufferSize + 1, Integer.MAX_VALUE)
+                        .distinct().mapToObj(markLimit -> Arguments.of(bufferSize, chunkSize, prefixLength, markLimit)))));
+    }
 
     private Builder builder() {
         return new UnsynchronizedBufferedInputStream.Builder();
@@ -87,6 +109,41 @@ class UnsynchronizedBufferedInputStreamTest {
     protected void tearDown() throws IOException {
         IOUtils.closeQuietly(is);
         PathUtils.deleteIfExists(fileName);
+    }
+
+    /**
+     * Creates a short-reading source that checks buffer growth while a mark is preserved.
+     *
+     * @param data The source data.
+     * @param bufferSize The initial buffer size.
+     * @param chunkSize The maximum source read size.
+     * @param markLimit The mark limit.
+     * @param readCalls The source read counter.
+     * @return The source.
+     */
+    private ByteArrayInputStream createSourceWithGrowthChecks(final String data, final int bufferSize, final int chunkSize, final int markLimit,
+            final AtomicInteger readCalls) {
+        final AtomicReference<byte[]> previousBuffer = new AtomicReference<>();
+        return new ByteArrayInputStream(data.getBytes(StandardCharsets.US_ASCII)) {
+            @Override
+            public int available() {
+                return chunkSize == 1 ? 0 : super.available();
+            }
+
+            @Override
+            public int read(final byte[] buffer, final int offset, final int length) {
+                final byte[] previous = previousBuffer.getAndSet(buffer);
+                if (previous == null) {
+                    assertEquals(bufferSize, buffer.length);
+                } else if (previous != buffer) {
+                    assertEquals(previous.length, offset, "Buffer grew before it was full");
+                    assertTrue(buffer.length > previous.length);
+                    assertTrue(buffer.length <= markLimit);
+                }
+                readCalls.incrementAndGet();
+                return super.read(buffer, offset, Math.min(chunkSize, length));
+            }
+        };
     }
 
     /**
@@ -268,6 +325,143 @@ class UnsynchronizedBufferedInputStreamTest {
             for (final byte value : data) {
                 assertEquals(value, input.read());
             }
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("markGrowthCases")
+    void testMarkBufferGrowthDuringBulkReads(final int bufferSize, final int chunkSize, final int prefixLength, final int markLimit) throws IOException {
+        final String data = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+        final int markedLength = Math.min(markLimit, 2 * bufferSize + 1);
+        for (final int destinationOffset : new int[] { 0, 2 }) {
+            for (final int requestSize : new int[] { 1, bufferSize + 1 }) {
+                final AtomicInteger readCalls = new AtomicInteger();
+                final ByteArrayInputStream source = createSourceWithGrowthChecks(data, bufferSize, chunkSize, markLimit, readCalls);
+                try (UnsynchronizedBufferedInputStream input = builder().setInputStream(source).setBufferSize(bufferSize).get()) {
+                    for (int i = 0; i < prefixLength; i++) {
+                        assertEquals(data.charAt(i), input.read());
+                    }
+                    input.mark(markLimit);
+                    final byte[] emptyRead = new byte[destinationOffset + 2];
+                    Arrays.fill(emptyRead, (byte) -1);
+                    final int callsBeforeEmptyRead = readCalls.get();
+                    assertEquals(0, input.read(emptyRead, destinationOffset, 0));
+                    assertEquals(callsBeforeEmptyRead, readCalls.get());
+                    for (final byte value : emptyRead) {
+                        assertEquals(-1, value);
+                    }
+                    int consumed = 0;
+                    while (consumed < markedLength) {
+                        final int request = Math.min(requestSize, markedLength - consumed);
+                        final byte[] destination = new byte[destinationOffset + request + 2];
+                        Arrays.fill(destination, (byte) -1);
+                        final int count = input.read(destination, destinationOffset, request);
+                        assertTrue(count > 0 && count <= request);
+                        for (int i = 0; i < destination.length; i++) {
+                            final int expected = i >= destinationOffset && i < destinationOffset + count
+                                    ? data.charAt(prefixLength + consumed + i - destinationOffset) : -1;
+                            assertEquals(expected, destination[i]);
+                        }
+                        consumed += count;
+                    }
+                    final int callsBeforeReset = readCalls.get();
+                    input.reset();
+                    final byte[] replay = new byte[markedLength];
+                    assertEquals(markedLength, input.read(replay));
+                    assertArrayEquals(data.substring(prefixLength, prefixLength + markedLength).getBytes(StandardCharsets.US_ASCII), replay);
+                    assertEquals(callsBeforeReset, readCalls.get());
+                    assertEquals(data.charAt(prefixLength + markedLength), input.read());
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("markGrowthCases")
+    void testMarkBufferGrowthDuringSkip(final int bufferSize, final int chunkSize, final int prefixLength, final int markLimit) throws IOException {
+        final String data = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+        final int markedLength = Math.min(markLimit, 2 * bufferSize + 1);
+        final AtomicInteger readCalls = new AtomicInteger();
+        final ByteArrayInputStream source = createSourceWithGrowthChecks(data, bufferSize, chunkSize, markLimit, readCalls);
+        try (UnsynchronizedBufferedInputStream input = builder().setInputStream(source).setBufferSize(bufferSize).get()) {
+            for (int i = 0; i < prefixLength; i++) {
+                assertEquals(data.charAt(i), input.read());
+            }
+            input.mark(markLimit);
+            final int callsBeforeEmptySkip = readCalls.get();
+            assertEquals(0, input.skip(0));
+            assertEquals(callsBeforeEmptySkip, readCalls.get());
+            long skipped = 0;
+            while (skipped < markedLength) {
+                final long requested = markedLength - skipped;
+                final long count = input.skip(requested);
+                assertTrue(count > 0 && count <= requested);
+                skipped += count;
+            }
+            assertEquals(markedLength, skipped);
+            final int callsBeforeReset = readCalls.get();
+            input.reset();
+            for (int i = 0; i < markedLength; i++) {
+                assertEquals(data.charAt(prefixLength + i), input.read());
+            }
+            assertEquals(callsBeforeReset, readCalls.get());
+            assertEquals(data.charAt(prefixLength + markedLength), input.read());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", "ab" })
+    void testMarkDoesNotGrowBufferAtEnd(final String data) throws IOException {
+        try (UnsynchronizedBufferedInputStream input = builder().setInputStream(new ByteArrayInputStream(data.getBytes(StandardCharsets.US_ASCII)))
+                .setBufferSize(4).get()) {
+            final byte[] buffer = input.getBuffer();
+            input.mark(Integer.MAX_VALUE);
+            for (int pass = 0; pass < 2; pass++) {
+                for (int i = 0; i < data.length(); i++) {
+                    assertEquals(data.charAt(i), input.read());
+                }
+                assertEquals(-1, input.read());
+                assertSame(buffer, input.getBuffer());
+                input.reset();
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "1, 0, 9, 9",
+        "2, 0, 9, 9",
+        "4, 0, 9, 9",
+        "1, 0, 2147483647, 16",
+        "2, 1, 2147483647, 16",
+        "4, 1, 9, 9"
+    })
+    void testMarkGrowsBufferOnlyWhenFull(final int chunkSize, final int prefixLength, final int markLimit, final int grownBufferSize) throws IOException {
+        final String data = "0123456789";
+        final AtomicInteger readCalls = new AtomicInteger();
+        final ByteArrayInputStream source = new ByteArrayInputStream(data.getBytes(StandardCharsets.US_ASCII)) {
+            @Override
+            public int read(final byte[] buffer, final int offset, final int length) {
+                readCalls.incrementAndGet();
+                return super.read(buffer, offset, Math.min(chunkSize, length));
+            }
+        };
+        try (UnsynchronizedBufferedInputStream input = builder().setInputStream(source).setBufferSize(4).get()) {
+            for (int i = 0; i < prefixLength; i++) {
+                assertEquals(data.charAt(i), input.read());
+            }
+            input.mark(markLimit);
+            final int[] expectedSizes = { 4, 4, 4, 4, 8, 8, 8, 8, grownBufferSize };
+            for (int i = 0; i < expectedSizes.length; i++) {
+                assertEquals(data.charAt(prefixLength + i), input.read());
+                assertEquals(expectedSizes[i], input.getBuffer().length);
+            }
+            final int callsBeforeReset = readCalls.get();
+            input.reset();
+            for (int i = 0; i < expectedSizes.length; i++) {
+                assertEquals(data.charAt(prefixLength + i), input.read());
+            }
+            assertEquals(callsBeforeReset, readCalls.get());
         }
     }
 

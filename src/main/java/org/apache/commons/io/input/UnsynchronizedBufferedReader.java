@@ -154,7 +154,7 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
             }
             return result;
         }
-        if (mark == 0 && markLimit > buf.length) {
+        if (mark == 0 && bufPos == buf.length && markLimit > buf.length) {
             buf = Arrays.copyOf(buf, Input.nextBufferLength(buf.length, markLimit));
         } else if (mark > 0) {
             /* make room by shifting the buffered data to left mark positions */
