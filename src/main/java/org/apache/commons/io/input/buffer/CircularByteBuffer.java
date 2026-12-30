@@ -31,6 +31,18 @@ import org.apache.commons.io.IOUtils;
  */
 public class CircularByteBuffer {
 
+    /**
+     * Tests whether the length fits in the remaining capacity without overflowing {@code offset + length}.
+     *
+     * @param offset The starting offset, between zero and the capacity inclusive.
+     * @param length The number of bytes requested.
+     * @param capacity The total capacity in bytes.
+     * @return true if the length is at most the remaining capacity.
+     */
+    static boolean fits(final int offset, final int length, final int capacity) {
+        return length <= capacity - offset;
+    }
+
     private final byte[] buffer;
     private int startOffset;
     private int endOffset;
@@ -96,12 +108,12 @@ public class CircularByteBuffer {
         if (length < 0) {
             throw new IllegalArgumentException("Illegal length: " + length);
         }
-        if (length > targetBuffer.length - offset) {
+        if (!fits(offset, length, targetBuffer.length)) {
             throw new IllegalArgumentException("The supplied byte array contains only "
                     + targetBuffer.length + " bytes, but offset " + offset + " and length " + length
                     + " would require " + (offset + (long) length));
         }
-        if (currentNumberOfBytes + length > buffer.length) {
+        if (!fits(currentNumberOfBytes, length, buffer.length)) {
             throw new IllegalStateException("No space available");
         }
         for (int i = 0; i < length; i++) {
@@ -170,7 +182,7 @@ public class CircularByteBuffer {
      * @see #getSpace()
      */
     public boolean hasSpace(final int count) {
-        return currentNumberOfBytes + count <= buffer.length;
+        return fits(currentNumberOfBytes, count, buffer.length);
     }
 
     /**
@@ -208,7 +220,7 @@ public class CircularByteBuffer {
             return false;
         }
         // Bytes that do not exist in sourceBuffer cannot match.
-        if (length > sourceBuffer.length - offset) {
+        if (!fits(offset, length, sourceBuffer.length)) {
             return false;
         }
         int localOffset = startOffset;
@@ -251,8 +263,8 @@ public class CircularByteBuffer {
      * @param targetOffset The offset, where to store bytes in the byte array.
      * @param length The number of bytes to return.
      * @throws NullPointerException     The byte array {@code targetBuffer} is null.
-     * @throws IllegalArgumentException Either of {@code targetOffset}, or {@code length} is negative,
-     *                                  or the length of the byte array {@code targetBuffer} is too small.
+     * @throws IllegalArgumentException The offset is outside the target array, the length is negative or exceeds the buffer capacity,
+     *                                  or {@code targetOffset + length} exceeds {@code targetBuffer.length}.
      * @throws IllegalStateException    The buffer doesn't hold the given number
      *                                  of bytes. Use {@link #getCurrentNumberOfBytes()} to prevent this
      *                                  exception.
@@ -265,10 +277,10 @@ public class CircularByteBuffer {
         if (length < 0 || length > buffer.length) {
             throw new IllegalArgumentException("Illegal length: " + length);
         }
-        if (targetOffset + length > targetBuffer.length) {
+        if (!fits(targetOffset, length, targetBuffer.length)) {
             throw new IllegalArgumentException("The supplied byte array contains only "
-                    + targetBuffer.length + " bytes, but offset, and length would require "
-                    + (targetOffset + length - 1));
+                    + targetBuffer.length + " bytes, but offset " + targetOffset + " and length " + length
+                    + " would require " + (targetOffset + (long) length));
         }
         if (currentNumberOfBytes < length) {
             throw new IllegalStateException("Currently, there are only " + currentNumberOfBytes
