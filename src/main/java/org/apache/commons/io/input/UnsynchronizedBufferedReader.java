@@ -353,6 +353,10 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
      * Returns the next line of text available from this reader. A line is represented by zero or more characters followed by {@code LF}, {@code CR},
      * {@code "\r\n"}, or the end of the reader. The string does not include the newline sequence.
      *
+     * <p>
+     * The character position includes the line terminator, when present.
+     * </p>
+     *
      * @return The contents of the line or {@code null} if no characters were read before the end of the reader has been reached.
      * @throws IOException Thrown if this reader is closed or some other I/O error occurs.
      */
@@ -362,7 +366,6 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
         if (bufPos == end && fillBuf() == EOF) {
             return null;
         }
-        final int startPos = bufPos;
         for (int charPos = bufPos; charPos < end; charPos++) {
             final char ch = buf[charPos];
             if (ch > CR) {
@@ -371,16 +374,18 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
             if (ch == LF) {
                 final String res = new String(buf, bufPos, charPos - bufPos);
                 bufPos = charPos + 1;
-                incPos(bufPos - startPos);
+                incPos(res.length() + 1L);
                 return res;
             }
             if (ch == CR) {
                 final String res = new String(buf, bufPos, charPos - bufPos);
+                long charCount = res.length() + 1L;
                 bufPos = charPos + 1;
                 if ((bufPos < end || fillBuf() != EOF) && buf[bufPos] == LF) {
                     bufPos++;
+                    charCount++;
                 }
-                incPos(bufPos - startPos);
+                incPos(charCount);
                 return res;
             }
         }
@@ -392,27 +397,32 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
             bufPos = end;
             /* Are there buffered characters available? */
             if (eol == LF) {
+                incPos(result.length() + 1L);
                 return result.toString();
             }
             // attempt to fill buffer
             if (fillBuf() == EOF) {
                 // characters or null.
+                incPos(result.length() + (eol == NUL ? 0L : 1L));
                 return result.length() > 0 || eol != NUL ? result.toString() : null;
             }
             for (int charPos = bufPos; charPos < end; charPos++) {
                 final char c = buf[charPos];
                 if (eol != NUL) {
+                    long eolLength = 1;
                     if (eol == CR && c == LF) {
                         if (charPos > bufPos) {
                             result.append(buf, bufPos, charPos - bufPos - 1);
                         }
                         bufPos = charPos + 1;
+                        eolLength++;
                     } else {
                         if (charPos > bufPos) {
                             result.append(buf, bufPos, charPos - bufPos - 1);
                         }
                         bufPos = charPos;
                     }
+                    incPos(result.length() + eolLength);
                     return result.toString();
                 }
                 if (c == LF || c == CR) {

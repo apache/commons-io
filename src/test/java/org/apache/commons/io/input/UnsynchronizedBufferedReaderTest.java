@@ -144,8 +144,9 @@ class UnsynchronizedBufferedReaderTest {
                 assertEquals(pos, bufferedReader.getPosition(), msg);
                 assertEquals(expectedLine, bufferedReader.readLine(), msg);
                 final boolean atLastLine = lineNo.get() == expectedLines.length;
+                pos += expectedLine.length();
                 if (!atLastLine || lastLineEol) {
-                    pos += expectedLine.length() + expectedEolLen;
+                    pos += expectedEolLen;
                 }
                 assertEquals(pos, bufferedReader.getPosition(), msg);
                 lineNo.incrementAndGet();
@@ -211,38 +212,23 @@ class UnsynchronizedBufferedReaderTest {
         assertEquals(LINES.length(), reader.getPosition());
     }
 
-    @Test
-    void testGetPositionReadLine() throws IOException {
-        // new reader
-        reader = new UnsynchronizedBufferedReader(new StringReader(LINES));
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 3, 4, 8, 16, 8192 })
+    void testGetPositionReadLine(final int bufferSize) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("a\nbb\rccc\r\ndddd"), bufferSize);
         assertEquals(0, reader.getPosition());
-        reader.read();
-        assertEquals(1, reader.getPosition());
-        reader.read(new char[1]);
+        assertEquals("a", reader.readLine());
         assertEquals(2, reader.getPosition());
-        reader.read(new char[1], 0, 1);
-        assertEquals(3, reader.getPosition());
-        reader.read(new char[2], 1, 1);
-        assertEquals(4, reader.getPosition());
-        reader.read(new char[10], 0, 10);
+        assertEquals("bb", reader.readLine());
+        assertEquals(5, reader.getPosition());
+        assertEquals("ccc", reader.readLine());
+        assertEquals(10, reader.getPosition());
+        assertEquals("dddd", reader.readLine());
         assertEquals(14, reader.getPosition());
-        IOUtils.toString(reader);
-        assertEquals(LINES.length(), reader.getPosition());
-        reader.close();
-        // new reader
-        reader = new UnsynchronizedBufferedReader(new StringReader(LINES));
-        reader.mark(LINES.length());
-        assertEquals(LINES, IOUtils.toString(reader));
-        assertEquals(LINES.length(), reader.getPosition());
-        reader.reset();
-        assertEquals(LINES, IOUtils.toString(reader));
-        assertEquals(LINES.length(), reader.getPosition());
-        // new reader
-        reader = new UnsynchronizedBufferedReader(new StringReader(LINES));
-        reader.skip(1);
-        assertEquals(1, reader.getPosition());
-        reader.skip(Integer.MAX_VALUE);
-        assertEquals(LINES.length(), reader.getPosition());
+        assertNull(reader.readLine());
+        assertEquals(14, reader.getPosition());
+        assertNull(reader.readLine());
+        assertEquals(14, reader.getPosition());
     }
 
     @Test
@@ -645,6 +631,106 @@ class UnsynchronizedBufferedReaderTest {
         pos += expected.length() + eolLen;
         assertEquals(expected, reader.readLine());
         assertEquals(pos, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 4, 8 })
+    void testReadLinePositionAfterRead(final int bufferSize) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abc\rZ"), bufferSize);
+        assertEquals('a', reader.read());
+        final char[] chars = new char[2];
+        assertEquals(2, reader.read(chars));
+        assertArrayEquals(new char[] { 'b', 'c' }, chars);
+        assertEquals(3, reader.getPosition());
+        assertEquals("", reader.readLine());
+        assertEquals(4, reader.getPosition());
+        assertEquals("Z", reader.readLine());
+        assertEquals(5, reader.getPosition());
+        assertNull(reader.readLine());
+        assertEquals(5, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 4, 8 })
+    void testReadLinePositionAfterReset(final int bufferSize) throws IOException {
+        final String input = "xabc\r\nnext\nlast";
+        reader = new UnsynchronizedBufferedReader(new StringReader(input), bufferSize);
+        assertEquals('x', reader.read());
+        reader.mark(input.length());
+        for (int i = 0; i < 2; i++) {
+            assertEquals(1, reader.getPosition());
+            assertEquals("abc", reader.readLine());
+            assertEquals(6, reader.getPosition());
+            assertEquals("next", reader.readLine());
+            assertEquals(11, reader.getPosition());
+            assertEquals("last", reader.readLine());
+            assertEquals(input.length(), reader.getPosition());
+            assertNull(reader.readLine());
+            assertEquals(input.length(), reader.getPosition());
+            reader.reset();
+        }
+        assertEquals(1, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", LF, CR, "\r\n" })
+    void testReadLinePositionAtEnd(final String eol) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abc" + eol), 2);
+        final int expectedPosition = 3 + eol.length();
+        assertEquals("abc", reader.readLine());
+        assertEquals(expectedPosition, reader.getPosition());
+        assertNull(reader.readLine());
+        assertEquals(expectedPosition, reader.getPosition());
+        assertNull(reader.readLine());
+        assertEquals(expectedPosition, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 4, 8 })
+    void testReadLinePositionEmptyLines(final int bufferSize) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("\r\n\n\r"), bufferSize);
+        assertEquals("", reader.readLine());
+        assertEquals(2, reader.getPosition());
+        assertEquals("", reader.readLine());
+        assertEquals(3, reader.getPosition());
+        assertEquals("", reader.readLine());
+        assertEquals(4, reader.getPosition());
+        assertNull(reader.readLine());
+        assertEquals(4, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 4, 8 })
+    void testReadLinePositionSaturates(final int bufferSize) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abc\r\nz"), bufferSize);
+        assertEquals(Long.MAX_VALUE - 2, reader.incPos(Long.MAX_VALUE - 2));
+        assertEquals("abc", reader.readLine());
+        assertEquals(Long.MAX_VALUE, reader.getPosition());
+        assertEquals("z", reader.readLine());
+        assertEquals(Long.MAX_VALUE, reader.getPosition());
+        assertNull(reader.readLine());
+        assertEquals(Long.MAX_VALUE, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testReadLinePositionShortReads(final int bufferSize) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("a\r\n\nbb\rccc") {
+            @Override
+            public int read(final char[] chars, final int offset, final int length) throws IOException {
+                return super.read(chars, offset, Math.min(1, length));
+            }
+        }, bufferSize);
+        assertEquals("a", reader.readLine());
+        assertEquals(3, reader.getPosition());
+        assertEquals("", reader.readLine());
+        assertEquals(4, reader.getPosition());
+        assertEquals("bb", reader.readLine());
+        assertEquals(7, reader.getPosition());
+        assertEquals("ccc", reader.readLine());
+        assertEquals(10, reader.getPosition());
+        assertNull(reader.readLine());
+        assertEquals(10, reader.getPosition());
     }
 
     /**
