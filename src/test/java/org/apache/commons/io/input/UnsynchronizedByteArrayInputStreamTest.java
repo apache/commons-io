@@ -580,6 +580,31 @@ class UnsynchronizedByteArrayInputStreamTest {
         }
     }
 
+    /**
+     * Tests that the bulk methods use the exact number of bytes left, not {@link InputStream#available()}, which a subclass may override.
+     */
+    @Test
+    @SuppressWarnings("deprecation")
+    void testBulkMethodsIgnoreAvailableOverride() throws IOException {
+        final byte[] data = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        try (UnsynchronizedByteArrayInputStream is = new UnsynchronizedByteArrayInputStream(data) {
+
+            @Override
+            public int available() {
+                return 0;
+            }
+        }) {
+            assertEquals(0, is.available());
+            assertArrayEquals(new byte[] { 0, 1 }, is.readNBytes(2));
+            is.skipNBytes(2);
+            assertEquals(4, is.read());
+            final ByteArrayOutputStream out = new ByteArrayOutputStream();
+            assertEquals(5, is.transferTo(out));
+            assertArrayEquals(new byte[] { 5, 6, 7, 8, 9 }, out.toByteArray());
+            assertEquals(END_OF_STREAM, is.read());
+        }
+    }
+
     @Test
     void testReadAllBytes() throws IOException {
         final byte[] data = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };

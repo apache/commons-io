@@ -276,7 +276,7 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
 
     @Override
     public int available() {
-        return offset < eod ? eod - offset : 0;
+        return remaining();
     }
 
     @SuppressWarnings("sync-override")
@@ -385,13 +385,25 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
         if (len < 0) {
             throw new IllegalArgumentException("len < 0");
         }
-        final int actualLen = Math.min(len, available());
+        final int actualLen = Math.min(len, remaining());
         if (actualLen == 0) {
             return IOUtils.EMPTY_BYTE_ARRAY;
         }
         final byte[] result = Arrays.copyOfRange(data, offset, offset + actualLen);
         offset += actualLen;
         return result;
+    }
+
+    /**
+     * Gets the exact number of bytes left in this stream.
+     * <p>
+     * Internal callers use this instead of {@link #available()}, which a subclass may override and which is only an estimate by contract.
+     * </p>
+     *
+     * @return The number of bytes left, never negative.
+     */
+    private int remaining() {
+        return offset < eod ? eod - offset : 0;
     }
 
     @SuppressWarnings("sync-override")
@@ -450,9 +462,9 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
         if (n <= 0) {
             return;
         }
-        final int available = available();
-        if (n > available) {
-            offset += available;
+        final int remaining = remaining();
+        if (n > remaining) {
+            offset += remaining;
             throw new EOFException();
         }
         offset += (int) n;
@@ -474,7 +486,7 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
     // No @Override: the superclass method is new in Java 9.
     public long transferTo(final OutputStream out) throws IOException {
         Objects.requireNonNull(out, "out");
-        final int len = available();
+        final int len = remaining();
         if (len > 0) {
             out.write(data, offset, len);
             offset += len;
