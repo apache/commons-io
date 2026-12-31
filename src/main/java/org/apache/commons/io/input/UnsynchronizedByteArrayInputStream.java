@@ -143,10 +143,7 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
          * @throws IllegalArgumentException if {@code length} is negative.
          */
         public Builder setLength(final int length) {
-            if (length < 0) {
-                throw new IllegalArgumentException("length cannot be negative");
-            }
-            this.length = length;
+            this.length = requireNonNegative(length, "length");
             return this;
         }
 
@@ -162,10 +159,7 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
          * @throws IllegalArgumentException if {@code offset} is negative.
          */
         public Builder setOffset(final int offset) {
-            if (offset < 0) {
-                throw new IllegalArgumentException("offset cannot be negative");
-            }
-            this.offset = offset;
+            this.offset = requireNonNegative(offset, "offset");
             return this;
         }
 
@@ -183,11 +177,6 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
      */
     public static Builder builder() {
         return new Builder();
-    }
-
-    private static int minPosLen(final byte[] data, final int defaultValue) {
-        requireNonNegative(defaultValue, "defaultValue");
-        return Math.min(defaultValue, data.length > 0 ? data.length : defaultValue);
     }
 
     private static int requireNonNegative(final int value, final String name) {
@@ -231,7 +220,7 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
      */
     @Deprecated
     public UnsynchronizedByteArrayInputStream(final byte[] data) {
-        this(data, data.length, 0, 0);
+        this(data, 0, data.length);
     }
 
     /**
@@ -244,7 +233,7 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
      */
     @Deprecated
     public UnsynchronizedByteArrayInputStream(final byte[] data, final int offset) {
-        this(data, data.length, Math.min(requireNonNegative(offset, "offset"), minPosLen(data, offset)), minPosLen(data, offset));
+        this(data, offset, data.length);
     }
 
     /**
@@ -265,22 +254,15 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
         requireNonNegative(offset, "offset");
         requireNonNegative(length, "length");
         this.data = Objects.requireNonNull(data, "data");
+        this.offset = Math.min(offset, data.length);
+        this.markedOffset = this.offset;
         // Use long arithmetic: offset + length can exceed Integer.MAX_VALUE.
-        this.eod = (int) Math.min((long) minPosLen(data, offset) + length, data.length);
-        this.offset = minPosLen(data, offset);
-        this.markedOffset = minPosLen(data, offset);
-    }
-
-    private UnsynchronizedByteArrayInputStream(final byte[] data, final int eod, final int offset, final int markedOffset) {
-        this.data = Objects.requireNonNull(data, "data");
-        this.eod = eod;
-        this.offset = offset;
-        this.markedOffset = markedOffset;
+        this.eod = (int) Math.min((long) this.offset + length, data.length);
     }
 
     @Override
     public int available() {
-        return offset < eod ? eod - offset : 0;
+        return eod - offset;
     }
 
     @SuppressWarnings("sync-override")
@@ -316,13 +298,7 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
             return END_OF_STREAM;
         }
 
-        int actualLen = eod - offset;
-        if (len < actualLen) {
-            actualLen = len;
-        }
-        if (actualLen <= 0) {
-            return 0;
-        }
+        final int actualLen = Math.min(len, eod - offset);
         System.arraycopy(data, offset, dest, off, actualLen);
         offset += actualLen;
         return actualLen;
@@ -354,9 +330,6 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
     public long skip(final long n) {
         if (n < 0) {
             throw new IllegalArgumentException("Skipping backward is not supported");
-        }
-        if (offset >= eod) {
-            return 0;
         }
         final int actualSkip = (int) Math.min(n, eod - offset);
         offset += actualSkip;
