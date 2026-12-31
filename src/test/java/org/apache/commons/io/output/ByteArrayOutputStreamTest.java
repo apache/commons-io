@@ -27,6 +27,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UnsupportedEncodingException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -146,6 +148,19 @@ class ByteArrayOutputStreamTest {
         checkByteArrays(buf, refbuf);
     }
 
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("baosFactories")
+    void testCloseNoOp(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
+        final AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance(1);
+        baout.write(1);
+        baout.close();
+        baout.write(2);
+        assertArrayEquals(new byte[] { 1, 2 }, baout.toByteArray());
+        baout.reset();
+        baout.write(3);
+        assertArrayEquals(new byte[] { 3 }, baout.toByteArray());
+    }
+
     @Test
     void testInitialBufferSize() throws IOException {
         final int size = 7;
@@ -249,6 +264,19 @@ class ByteArrayOutputStreamTest {
 
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("baosFactories")
+    void testToByteArrayReturnsCopyWhenBufferIsFull(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
+        final byte[] data = { 1, 2 };
+        try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance(data.length)) {
+            baout.write(data);
+            final byte[] copy = baout.toByteArray();
+            assertArrayEquals(data, copy);
+            copy[0] = 3;
+            assertArrayEquals(data, baout.toByteArray());
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("baosFactories")
     void testToInputStream(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
         try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance(); java.io.ByteArrayOutputStream ref = new java.io.ByteArrayOutputStream()) {
             // Write 8224 bytes
@@ -316,6 +344,15 @@ class ByteArrayOutputStreamTest {
                 assertEquals(30, baoutData.length);
                 checkByteArrays(refData, baoutData);
             }
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("baosFactories")
+    void testToStringUnsupportedEncoding(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
+        try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance()) {
+            baout.write(1);
+            assertThrows(UnsupportedEncodingException.class, () -> baout.toString("unsupported-encoding"));
         }
     }
 
@@ -473,6 +510,33 @@ class ByteArrayOutputStreamTest {
 
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("baosFactories")
+    void testWriteCharSequenceMultibyte(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
+        final String text = "A\u20ACB";
+        final Charset charset = StandardCharsets.UTF_16LE;
+        // Split the two bytes of the euro sign across buffers.
+        try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance(3)) {
+            assertSame(baout, baout.write(new StringBuilder(text), charset));
+            assertArrayEquals(text.getBytes(charset), baout.toByteArray());
+            assertEquals(text, baout.toString(charset));
+            assertEquals(text, baout.toString(charset.name()));
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("baosFactories")
+    void testWriteCharSequenceNullCharset(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
+        final String text = "caf\u00E9";
+        final Charset charset = Charset.defaultCharset();
+        final byte[] expected = text.getBytes(charset);
+        try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance()) {
+            assertSame(baout, baout.write(text, null));
+            assertArrayEquals(expected, baout.toByteArray());
+            assertEquals(new String(expected, charset), String.valueOf(baout));
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("baosFactories")
     void testWriteInputStreamAppend(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
         try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance(2);
                 ByteArrayInputStream input = new ByteArrayInputStream(new byte[] { 2, 3, 4 })) {
@@ -552,6 +616,16 @@ class ByteArrayOutputStreamTest {
             baout.writeRepeat('B', 2);
             assertEquals(5, baout.size());
             assertArrayEquals(new byte[] { 'A', 'A', 'A', 'B', 'B' }, baout.toByteArray());
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("baosFactories")
+    void testWriteRepeatNegativeCount(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
+        try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance()) {
+            baout.write('A');
+            assertSame(baout, baout.writeRepeat('B', -1));
+            assertArrayEquals(new byte[] { 'A' }, baout.toByteArray());
         }
     }
 
