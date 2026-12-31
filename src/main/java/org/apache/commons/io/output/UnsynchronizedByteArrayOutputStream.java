@@ -22,7 +22,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 import org.apache.commons.io.IOUtils;
-import org.apache.commons.io.build.AbstractOrigin;
 import org.apache.commons.io.build.AbstractStreamBuilder;
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream;
 
@@ -43,22 +42,18 @@ public final class UnsynchronizedByteArrayOutputStream extends AbstractByteArray
      * Builds a new {@link UnsynchronizedByteArrayOutputStream}.
      *
      * <p>
-     * Using File IO:
+     * The stream stores bytes in memory, so the builder requires no origin.
+     * The initial buffer size defaults to {@value IOUtils#DEFAULT_BUFFER_SIZE} bytes.
+     * Pass a positive value to {@link #setBufferSize(int)} to change the initial size. Zero or a negative value restores the default.
      * </p>
      * <pre>{@code
-     * UnsynchronizedByteArrayOutputStream s = UnsynchronizedByteArrayOutputStream.builder()
-     *   .setBufferSize(8192)
-     *   .get();}
-     * </pre>
-     * <p>
-     * Using NIO Path:
-     * </p>
-     * <pre>{@code
-     * UnsynchronizedByteArrayOutputStream s = UnsynchronizedByteArrayOutputStream.builder()
-     *   .setBufferSize(8192)
-     *   .get();}
+     * UnsynchronizedByteArrayOutputStream out = UnsynchronizedByteArrayOutputStream.builder()
+     *   .setBufferSize(1024)
+     *   .get();
+     * }
      * </pre>
      *
+     * @since 2.12.0
      * @see #get()
      */
     // @formatter:on
@@ -72,17 +67,10 @@ public final class UnsynchronizedByteArrayOutputStream extends AbstractByteArray
         }
 
         /**
-         * Builds a new {@link UnsynchronizedByteArrayOutputStream}.
-         *
-         * <p>
-         * This builder uses the following aspects:
-         * </p>
-         * <ul>
-         * <li>{@link #getBufferSize()}</li>
-         * </ul>
+         * Builds a new {@link UnsynchronizedByteArrayOutputStream} with the configured initial buffer size.
          *
          * @return A new instance.
-         * @see AbstractOrigin#getByteArray()
+         * @see #getBufferSize()
          * @see #getUnchecked()
          */
         @Override
@@ -96,6 +84,7 @@ public final class UnsynchronizedByteArrayOutputStream extends AbstractByteArray
      * Constructs a new {@link Builder}.
      *
      * @return A new {@link Builder}.
+     * @since 2.12.0
      */
     public static Builder builder() {
         return new Builder();
@@ -157,11 +146,14 @@ public final class UnsynchronizedByteArrayOutputStream extends AbstractByteArray
     }
 
     /**
-     * Constructs a new byte array output stream. The buffer capacity is initially.
+     * Constructs a new byte array output stream with an initial capacity of {@value AbstractByteArrayOutputStream#DEFAULT_SIZE} bytes.
      *
-     * {@value AbstractByteArrayOutputStream#DEFAULT_SIZE} bytes, though its size increases if necessary.
+     * <p>
+     * The stream allocates additional buffers as needed.
+     * </p>
      *
-     * @deprecated Use {@link #builder()}, {@link Builder}, and {@link Builder#get()}.
+     * @deprecated Use {@link #builder()} and {@link Builder#get()}. To preserve the initial capacity, pass
+     *             {@value AbstractByteArrayOutputStream#DEFAULT_SIZE} to {@link Builder#setBufferSize(int)}.
      */
     @Deprecated
     public UnsynchronizedByteArrayOutputStream() {
@@ -173,11 +165,11 @@ public final class UnsynchronizedByteArrayOutputStream extends AbstractByteArray
     }
 
     /**
-     * Constructs a new byte array output stream, with a buffer capacity of the specified size, in bytes.
+     * Constructs a new byte array output stream with the specified initial capacity.
      *
-     * @param size The initial size.
-     * @throws IllegalArgumentException if size is negative.
-     * @deprecated Use {@link #builder()}, {@link Builder}, and {@link Builder#get()}. Will be private in 3.0.0.
+     * @param size The initial capacity in bytes. Zero selects {@value AbstractByteArrayOutputStream#DEFAULT_SIZE} bytes.
+     * @throws IllegalArgumentException if {@code size} is negative.
+     * @deprecated Use {@link #builder()}, {@link Builder#setBufferSize(int)}, and {@link Builder#get()}. This constructor will be private in 3.0.0.
      */
     @Deprecated
     public UnsynchronizedByteArrayOutputStream(final int size) {
