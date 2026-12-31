@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.ByteArrayInputStream;
@@ -36,7 +35,9 @@ import java.util.stream.Stream;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.function.IOFunction;
+import org.apache.commons.io.input.BrokenInputStream;
 import org.apache.commons.io.input.ClosedInputStream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -88,6 +89,16 @@ class ByteArrayOutputStreamTest {
         }
     }
 
+    private static void assertInitialBufferSize(final int expected, final AbstractByteArrayOutputStream<?> output) throws IOException {
+        output.write(42);
+        try (InputStream input = output.toInputStream((buffer, offset, length) -> {
+            assertEquals(expected, buffer.length);
+            return new ByteArrayInputStream(buffer, offset, length);
+        })) {
+            assertEquals(42, input.read());
+        }
+    }
+
     private static Stream<Arguments> baosFactories() {
         return Stream.of(Arguments.of(ByteArrayOutputStream.class.getSimpleName(), new ByteArrayOutputStreamFactory()),
                 Arguments.of(UnsynchronizedByteArrayOutputStream.class.getSimpleName(), new UnsynchronizedByteArrayOutputStreamFactory()));
@@ -133,6 +144,16 @@ class ByteArrayOutputStreamTest {
         final byte[] buf = actual.toByteArray();
         final byte[] refbuf = expected.toByteArray();
         checkByteArrays(buf, refbuf);
+    }
+
+    @Test
+    void testInitialBufferSize() throws IOException {
+        final int size = 7;
+        try (ByteArrayOutputStream sync = new ByteArrayOutputStream(size);
+                UnsynchronizedByteArrayOutputStream unsync = UnsynchronizedByteArrayOutputStream.builder().setBufferSize(size).get()) {
+            assertInitialBufferSize(size, sync);
+            assertInitialBufferSize(size, unsync);
+        }
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
@@ -217,6 +238,13 @@ class ByteArrayOutputStreamTest {
                 assertArrayEquals(IOUtils.EMPTY_BYTE_ARRAY, IOUtils.toByteArray(buffered));
             }
         }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("toBufferedInputStreamFunctionFactories")
+    void testToBufferedInputStreamFailure(final String baosName, final IOFunction<InputStream, InputStream> toBufferedInputStreamFunction) {
+        final IOException failure = new IOException("read");
+        assertSame(failure, assertThrows(IOException.class, () -> toBufferedInputStreamFunction.apply(new BrokenInputStream(() -> failure))));
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
@@ -434,6 +462,55 @@ class ByteArrayOutputStreamTest {
 
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("baosFactories")
+    void testWriteByteArrayWithOffset(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
+        try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance(2)) {
+            baout.write(1);
+            baout.write(new byte[] { 9, 8, 2, 3, 4, 7 }, 2, 3);
+            assertEquals(4, baout.size());
+            assertArrayEquals(new byte[] { 1, 2, 3, 4 }, baout.toByteArray());
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("baosFactories")
+    void testWriteInputStreamAppend(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
+        try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance(2);
+                ByteArrayInputStream input = new ByteArrayInputStream(new byte[] { 2, 3, 4 })) {
+            baout.write(1);
+            assertEquals(3, baout.write(input));
+            assertEquals(0, baout.write(input));
+            assertEquals(4, baout.size());
+            assertArrayEquals(new byte[] { 1, 2, 3, 4 }, baout.toByteArray());
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("baosFactories")
+    void testWriteInputStreamFailure(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
+        final IOException failure = new IOException("read");
+        try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance(2);
+                InputStream input = new InputStream() {
+                    private boolean first = true;
+
+                    @Override
+                    public int read() throws IOException {
+                        if (first) {
+                            first = false;
+                            return 2;
+                        }
+                        throw failure;
+                    }
+                }) {
+            baout.write(1);
+            assertSame(failure, assertThrows(IOException.class, () -> baout.write(input)));
+            assertArrayEquals(new byte[] { 1, 2 }, baout.toByteArray());
+            baout.write(3);
+            assertArrayEquals(new byte[] { 1, 2, 3 }, baout.toByteArray());
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("baosFactories")
     void testWriteRepeat(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
         // Write a byte 0 times - no bytes should be written
         try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance()) {
@@ -527,10 +604,28 @@ class ByteArrayOutputStreamTest {
 
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("baosFactories")
+    void testWriteToFailure(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
+        final IOException failure = new IOException("write");
+        final byte[] data = { 1, 2, 3 };
+        try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance(2)) {
+            baout.write(data);
+            assertSame(failure, assertThrows(IOException.class, () -> baout.writeTo(new BrokenOutputStream(method -> failure))));
+            assertArrayEquals(data, baout.toByteArray());
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("baosFactories")
     void testWriteZero(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
         try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance()) {
             baout.write(IOUtils.EMPTY_BYTE_ARRAY, 0, 0);
-            assertTrue(true, "Dummy");
+            assertEquals(0, baout.size());
+            assertArrayEquals(IOUtils.EMPTY_BYTE_ARRAY, baout.toByteArray());
+            final byte[] data = { 1, 2, 3 };
+            baout.write(data);
+            baout.write(data, data.length, 0);
+            assertEquals(data.length, baout.size());
+            assertArrayEquals(data, baout.toByteArray());
         }
     }
 
