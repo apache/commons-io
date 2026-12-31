@@ -48,6 +48,7 @@ import java.util.stream.Stream;
 
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -336,6 +337,18 @@ class UnsynchronizedBufferedReaderTest {
         return IntStream.of(1, 2, 3, 8).boxed().flatMap(bufferSize ->
             Stream.of("\nZ", "Z", "").flatMap(tail ->
                 Stream.of("read", "bulk", "line", "skip", "peek", "peekArray").map(operation -> Arguments.of(bufferSize, tail, operation))));
+    }
+
+    /**
+     * Combines buffer sizes and line endings with the control characters below CR that are not LF.
+     *
+     * @return The argument combinations.
+     */
+    private static Stream<Arguments> readLineControlCharacterCases() {
+        return IntStream.of(1, 2, 3, 4, 8, 16).boxed().flatMap(bufferSize ->
+            IntStream.range(0, '\r').filter(code -> code != '\n').boxed().flatMap(code ->
+                Stream.of(Named.of("EOF", ""), Named.of("CR", CR), Named.of("LF", LF), Named.of("CRLF", CR + LF))
+                    .map(eol -> Arguments.of(bufferSize, code, eol))));
     }
 
     private void assertLines(final String input, final int expectedEolLen, final String... expectedLines) throws IOException {
@@ -1726,6 +1739,30 @@ class UnsynchronizedBufferedReaderTest {
         pos += expected.length() + eolLen;
         assertEquals(expected, reader.readLine());
         assertEquals(pos, reader.getPosition());
+    }
+
+    @ParameterizedTest(name = "bufferSize={0}, controlCode={1}, eol={2}")
+    @MethodSource("readLineControlCharacterCases")
+    void testReadLinePreservesControlCharacters(final int bufferSize, final int controlCode, final String eol) throws IOException {
+        final char control = (char) controlCode;
+        final String line = control + "ab" + control;
+        final String tail = eol.isEmpty() ? "" : "Z";
+        final String input = line + eol + tail;
+        final int lineEnd = line.length() + eol.length();
+        reader = new UnsynchronizedBufferedReader(new StringReader(input), bufferSize);
+        reader.mark(input.length());
+        assertEquals(line, reader.readLine());
+        assertEquals(lineEnd, reader.getPosition());
+        assertEquals(tail.isEmpty() ? null : tail, reader.readLine());
+        assertNull(reader.readLine());
+
+        reader.reset();
+        assertEquals(0, reader.getPosition());
+        assertEquals(1, reader.skip(1));
+        assertEquals(line.substring(1), reader.readLine());
+        assertEquals(lineEnd, reader.getPosition());
+        assertEquals(tail.length(), reader.skip(Long.MAX_VALUE));
+        assertEquals(input.length(), reader.getPosition());
     }
 
     @ParameterizedTest
