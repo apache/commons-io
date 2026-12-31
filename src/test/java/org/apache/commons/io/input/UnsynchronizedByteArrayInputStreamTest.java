@@ -19,12 +19,15 @@ package org.apache.commons.io.input;
 import static org.apache.commons.io.input.UnsynchronizedByteArrayInputStream.END_OF_STREAM;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -32,6 +35,7 @@ import java.util.Arrays;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream.Builder;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -40,6 +44,10 @@ import org.junit.jupiter.params.provider.ValueSource;
  * Basic unit tests for the alternative ByteArrayInputStream implementation.
  */
 class UnsynchronizedByteArrayInputStreamTest {
+
+    private static void assertConstructorThrows(final Class<? extends RuntimeException> expected, final Executable executable) {
+        assertInstanceOf(expected, assertThrows(InvocationTargetException.class, executable).getCause());
+    }
 
     private UnsynchronizedByteArrayInputStream newStream(final byte[] buffer) {
         try {
@@ -279,6 +287,46 @@ class UnsynchronizedByteArrayInputStreamTest {
     }
 
     @Test
+    void testDeprecatedConstructorByteArray() throws IOException, ReflectiveOperationException {
+        final byte[] data = { 1, 2, 3 };
+        try (UnsynchronizedByteArrayInputStream input = UnsynchronizedByteArrayInputStream.class.getConstructor(byte[].class).newInstance(data)) {
+            assertEquals(data.length, input.available());
+            assertArrayEquals(data, IOUtils.toByteArray(input));
+            input.reset();
+            assertEquals(1, input.read());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, 3, 4, Integer.MAX_VALUE })
+    void testDeprecatedConstructorByteArrayOffset(final int offset) throws IOException, ReflectiveOperationException {
+        final byte[] data = { 1, 2, 3 };
+        final byte[] expected = Arrays.copyOfRange(data, Math.min(offset, data.length), data.length);
+        final Constructor<UnsynchronizedByteArrayInputStream> constructor = UnsynchronizedByteArrayInputStream.class.getConstructor(byte[].class, int.class);
+        try (UnsynchronizedByteArrayInputStream input = constructor.newInstance(data, offset)) {
+            assertEquals(expected.length, input.available());
+            assertArrayEquals(expected, IOUtils.toByteArray(input));
+            assertEquals(END_OF_STREAM, input.read());
+            input.reset();
+            assertArrayEquals(expected, IOUtils.toByteArray(input));
+        }
+    }
+
+    @Test
+    void testDeprecatedConstructorsRejectInvalidArguments() throws NoSuchMethodException {
+        final Class<UnsynchronizedByteArrayInputStream> type = UnsynchronizedByteArrayInputStream.class;
+        final Constructor<UnsynchronizedByteArrayInputStream> array = type.getConstructor(byte[].class);
+        final Constructor<UnsynchronizedByteArrayInputStream> offset = type.getConstructor(byte[].class, int.class);
+        final Constructor<UnsynchronizedByteArrayInputStream> slice = type.getConstructor(byte[].class, int.class, int.class);
+        assertConstructorThrows(NullPointerException.class, () -> array.newInstance((byte[]) null));
+        assertConstructorThrows(NullPointerException.class, () -> offset.newInstance(null, 0));
+        assertConstructorThrows(NullPointerException.class, () -> slice.newInstance(null, 0, 0));
+        assertConstructorThrows(IllegalArgumentException.class, () -> offset.newInstance(IOUtils.EMPTY_BYTE_ARRAY, -1));
+        assertConstructorThrows(IllegalArgumentException.class, () -> slice.newInstance(IOUtils.EMPTY_BYTE_ARRAY, -1, 0));
+        assertConstructorThrows(IllegalArgumentException.class, () -> slice.newInstance(IOUtils.EMPTY_BYTE_ARRAY, 0, -1));
+    }
+
+    @Test
     void testInvalidConstructor2OffsetUnder() {
         assertThrows(IllegalArgumentException.class, () -> newStream(IOUtils.EMPTY_BYTE_ARRAY, -1));
     }
@@ -435,6 +483,30 @@ class UnsynchronizedByteArrayInputStreamTest {
     }
 
     @Test
+    void testReadArrayWithDestinationOffset() throws IOException {
+        final byte[] buffer = { 9, 8, 7, 6, 5 };
+        try (UnsynchronizedByteArrayInputStream input = newStream(new byte[] { 1, 2, 3, 4, 5 }, 1, 3)) {
+            assertEquals(2, input.read(buffer, 2, 2));
+            assertArrayEquals(new byte[] { 9, 8, 2, 3, 5 }, buffer);
+            assertEquals(1, input.read(buffer, 1, 3));
+            assertArrayEquals(new byte[] { 9, 4, 2, 3, 5 }, buffer);
+            assertEquals(END_OF_STREAM, input.read());
+        }
+    }
+
+    @Test
+    void testReadArrayZeroLengthAtEndOfStream() throws IOException {
+        final byte[] buffer = { 1, 2 };
+        try (UnsynchronizedByteArrayInputStream input = newStream(new byte[] { 3 })) {
+            assertEquals(3, input.read());
+            assertEquals(0, input.read(IOUtils.EMPTY_BYTE_ARRAY));
+            assertEquals(0, input.read(buffer, buffer.length, 0));
+            assertEquals(END_OF_STREAM, input.read(buffer));
+            assertArrayEquals(new byte[] { 1, 2 }, buffer);
+        }
+    }
+
+    @Test
     void testReadSingle() {
         UnsynchronizedByteArrayInputStream is = newStream(IOUtils.EMPTY_BYTE_ARRAY);
         assertEquals(END_OF_STREAM, is.read());
@@ -444,6 +516,20 @@ class UnsynchronizedByteArrayInputStreamTest {
         assertEquals(0xb, is.read());
         assertEquals(0xc, is.read());
         assertEquals(END_OF_STREAM, is.read());
+    }
+
+    @Test
+    void testReadSingleUnsigned() throws IOException {
+        final byte[] data = new byte[256];
+        for (int i = 0; i < data.length; i++) {
+            data[i] = (byte) i;
+        }
+        try (UnsynchronizedByteArrayInputStream input = newStream(data)) {
+            for (int i = 0; i < data.length; i++) {
+                assertEquals(i, input.read());
+            }
+            assertEquals(END_OF_STREAM, input.read());
+        }
     }
 
     @Test
