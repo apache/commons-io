@@ -16,7 +16,6 @@
  */
 package org.apache.commons.io.output;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -91,51 +90,35 @@ public final class UnsynchronizedByteArrayOutputStream extends AbstractByteArray
     }
 
     /**
-     * Fetches entire contents of an {@link InputStream} and represent same data as result InputStream.
+     * Reads all remaining bytes from {@code input} into memory using an initial buffer of 1024 bytes.
+     *
      * <p>
-     * This method is useful where,
-     * </p>
-     * <ul>
-     * <li>Source InputStream is slow.</li>
-     * <li>It has network resources associated, so we cannot keep it open for long time.</li>
-     * <li>It has network timeout associated.</li>
-     * </ul>
-     * <p>
-     * It can be used in favor of {@link #toByteArray()}, since it avoids unnecessary allocation and copy of byte[].
-     * </p>
-     * <p>
-     * This method buffers the input internally, so there is no need to use a {@link BufferedInputStream}.
+     * This method leaves {@code input} open. The caller can close it as soon as this method returns.
      * </p>
      *
-     * @param input Stream to be fully buffered.
-     * @return A fully buffered stream.
-     * @throws IOException Thrown if an I/O error occurs.
+     * @param input The input stream to read from.
+     * @return An input stream that reads directly from the buffers.
+     * @throws NullPointerException if {@code input} is {@code null}.
+     * @throws IOException if an I/O error occurs while reading {@code input}.
+     * @see #toBufferedInputStream(InputStream, int)
      */
     public static InputStream toBufferedInputStream(final InputStream input) throws IOException {
         return toBufferedInputStream(input, DEFAULT_SIZE);
     }
 
     /**
-     * Fetches entire contents of an {@link InputStream} and represent same data as result InputStream.
+     * Reads all remaining bytes from {@code input} into memory using the specified initial buffer size.
+     *
      * <p>
-     * This method is useful where,
-     * </p>
-     * <ul>
-     * <li>Source InputStream is slow.</li>
-     * <li>It has network resources associated, so we cannot keep it open for long time.</li>
-     * <li>It has network timeout associated.</li>
-     * </ul>
-     * <p>
-     * It can be used in favor of {@link #toByteArray()}, since it avoids unnecessary allocation and copy of byte[].
-     * </p>
-     * <p>
-     * This method buffers the input internally, so there is no need to use a {@link BufferedInputStream}.
+     * This method leaves {@code input} open. The caller can close it as soon as this method returns.
      * </p>
      *
-     * @param input Stream to be fully buffered.
-     * @param size The initial buffer size.
-     * @return A fully buffered stream.
-     * @throws IOException Thrown if an I/O error occurs.
+     * @param input The input stream to read from.
+     * @param size The initial buffer size in bytes. Zero or a negative value selects {@value org.apache.commons.io.IOUtils#DEFAULT_BUFFER_SIZE} bytes.
+     * @return An input stream that reads directly from the buffers.
+     * @throws NullPointerException if {@code input} is {@code null}.
+     * @throws IOException if an I/O error occurs while reading {@code input}.
+     * @see #toBufferedInputStream(InputStream)
      */
     public static InputStream toBufferedInputStream(final InputStream input, final int size) throws IOException {
         // It does not matter if a ByteArrayOutputStream is not closed as close() is a no-op

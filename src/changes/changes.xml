@@ -179,6 +179,8 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">[javadoc] Correct the UnsynchronizedByteArrayOutputStream builder example and clarify the initial buffer sizes used by the builder and constructors.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">[javadoc] Clarify buffer allocation and reuse in AbstractByteArrayOutputStream and document how write(CharSequence, Charset) handles null arguments.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Prevent ConcurrentModificationException when ByteArrayOutputStream or UnsynchronizedByteArrayOutputStream copies its contents to itself with writeTo(OutputStream).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[javadoc] Clarify initial buffer sizes, stream ownership, and write behavior in ByteArrayOutputStream.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[javadoc] Clarify initial buffer sizes and stream ownership for toBufferedInputStream() in UnsynchronizedByteArrayOutputStream and IOUtils.</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add IOConsumer.accept(IOConsumer, T) (#846).</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add UnsynchronizedBufferedReader.unwrap() (#850).</action>

@@ -2770,53 +2770,40 @@ public class IOUtils {
     }
 
     /**
-     * Fetches entire contents of an {@link InputStream} and represent same data as result InputStream.
+     * Reads all remaining bytes from {@code input} into memory using an initial buffer of 1024 bytes.
+     *
      * <p>
-     * This method is useful where,
-     * </p>
-     * <ul>
-     * <li>Source InputStream is slow.</li>
-     * <li>It has network resources associated, so we cannot keep it open for long time.</li>
-     * <li>It has network timeout associated.</li>
-     * </ul>
-     * <p>
-     * It can be used in favor of {@link #toByteArray(InputStream)}, since it avoids unnecessary allocation and copy of byte[].
-     * </p>
-     * <p>
-     * This method buffers the input internally, so there is no need to use a {@link BufferedInputStream}.
+     * This method leaves {@code input} open. The caller can close it as soon as this method returns.
      * </p>
      *
-     * @param input Stream to be fully buffered.
-     * @return A fully buffered stream.
-     * @throws IOException Thrown if an I/O error occurs.
+     * @param input The input stream to read from.
+     * @return An input stream that reads directly from the buffers.
+     * @throws NullPointerException if {@code input} is {@code null}.
+     * @throws IOException if an I/O error occurs while reading {@code input}.
      * @since 2.0
+     * @see #toBufferedInputStream(InputStream, int)
+     * @see ByteArrayOutputStream#toBufferedInputStream(InputStream)
      */
     public static InputStream toBufferedInputStream(final InputStream input) throws IOException {
         return ByteArrayOutputStream.toBufferedInputStream(input);
     }
 
     /**
-     * Fetches entire contents of an {@link InputStream} and represent same data as result InputStream.
+     * Reads all remaining bytes from {@code input} into memory using the specified initial buffer size.
+     *
      * <p>
-     * This method is useful where,
-     * </p>
-     * <ul>
-     * <li>Source InputStream is slow.</li>
-     * <li>It has network resources associated, so we cannot keep it open for long time.</li>
-     * <li>It has network timeout associated.</li>
-     * </ul>
-     * <p>
-     * It can be used in favor of {@link #toByteArray(InputStream)}, since it avoids unnecessary allocation and copy of byte[].
-     * </p>
-     * <p>
-     * This method buffers the input internally, so there is no need to use a {@link BufferedInputStream}.
+     * This method leaves {@code input} open. The caller can close it as soon as this method returns.
      * </p>
      *
-     * @param input Stream to be fully buffered.
-     * @param size  The initial buffer size.
-     * @return A fully buffered stream.
-     * @throws IOException Thrown if an I/O error occurs.
+     * @param input The input stream to read from.
+     * @param size The initial buffer size in bytes. Zero selects 1024 bytes.
+     * @return An input stream that reads directly from the buffers.
+     * @throws IllegalArgumentException if {@code size} is negative. In this case, no bytes are read.
+     * @throws NullPointerException if {@code input} is {@code null}.
+     * @throws IOException if an I/O error occurs while reading {@code input}.
      * @since 2.5
+     * @see #toBufferedInputStream(InputStream)
+     * @see ByteArrayOutputStream#toBufferedInputStream(InputStream, int)
      */
     public static InputStream toBufferedInputStream(final InputStream input, final int size) throws IOException {
         return ByteArrayOutputStream.toBufferedInputStream(input, size);
