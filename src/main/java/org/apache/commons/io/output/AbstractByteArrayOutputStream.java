@@ -148,12 +148,11 @@ public abstract class AbstractByteArrayOutputStream<T extends AbstractByteArrayO
             if (currentBuffer == null) {
                 // prevents 0 size buffers
                 newBufferSize = newCount > 0 ? newCount : DEFAULT_SIZE;
-                filledBufferSum = 0;
             } else {
                 newBufferSize = Math.max(currentBuffer.length << 1, newCount - filledBufferSum);
                 filledBufferSum += currentBuffer.length;
             }
-            currentBufferIndex++;
+            currentBufferIndex = buffers.size();
             currentBuffer = IOUtils.byteArray(newBufferSize);
             buffers.add(currentBuffer);
         }
@@ -174,8 +173,8 @@ public abstract class AbstractByteArrayOutputStream<T extends AbstractByteArrayO
     protected void resetImpl() {
         count = 0;
         filledBufferSum = 0;
-        currentBufferIndex = 0;
         if (reuseBuffers) {
+            currentBufferIndex = 0;
             currentBuffer = buffers.get(currentBufferIndex);
         } else {
             //Throw away old buffers
