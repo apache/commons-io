@@ -44,6 +44,10 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
      * Builds a new {@link UnsynchronizedByteArrayInputStream}.
      *
      * <p>
+     * By default, the stream contains all bytes from the configured offset (initially zero) to the end of the origin.
+     * You can set the offset and length before or after setting the origin. Changing the origin preserves both settings.
+     * </p>
+     * <p>
      * Using a Byte Array:
      * </p>
      * <pre>{@code
@@ -60,8 +64,6 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
      * <pre>{@code
      * UnsynchronizedByteArrayInputStream s = UnsynchronizedByteArrayInputStream.builder()
      *   .setFile(file)
-     *   .setOffset(0)
-     *   .setLength(byteArray.length)
      *   .get();
      * }
      * </pre>
@@ -71,8 +73,6 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
      * <pre>{@code
      * UnsynchronizedByteArrayInputStream s = UnsynchronizedByteArrayInputStream.builder()
      *   .setPath(path)
-     *   .setOffset(0)
-     *   .setLength(byteArray.length)
      *   .get();
      * }
      * </pre>
@@ -83,7 +83,7 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
     public static class Builder extends AbstractStreamBuilder<UnsynchronizedByteArrayInputStream, Builder> {
 
         private int offset;
-        private int length;
+        private int length = Integer.MAX_VALUE;
 
         /**
          * Constructs a builder of {@link UnsynchronizedByteArrayInputStream}.
@@ -118,9 +118,15 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
             return new UnsynchronizedByteArrayInputStream(this);
         }
 
+        /**
+         * Sets the byte array origin without changing the configured offset or length.
+         *
+         * @param origin The byte array.
+         * @return {@code this} instance.
+         * @throws NullPointerException if {@code origin} is {@code null}.
+         */
         @Override
-        public Builder setByteArray(final byte[] origin) {
-            length = Objects.requireNonNull(origin, "origin").length;
+        public Builder setByteArray(final byte[] origin) { // NOPMD Keep the Builder return type for binary compatibility.
             return super.setByteArray(origin);
         }
 
@@ -128,7 +134,8 @@ public class UnsynchronizedByteArrayInputStream extends InputStream {
          * Sets the maximum number of bytes to read.
          *
          * <p>
-         * If fewer bytes remain at the configured offset, the stream contains only those bytes.
+         * The default is {@link Integer#MAX_VALUE}, so the stream includes all bytes remaining at the configured offset.
+         * A length of zero produces an empty stream. If fewer bytes remain than requested, the stream contains only those bytes.
          * </p>
          *
          * @param length The maximum number of bytes to read.

@@ -23,10 +23,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
 
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream.Builder;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -59,6 +65,59 @@ class UnsynchronizedByteArrayInputStreamTest {
         } catch (final IOException e) {
             fail("Should never happen because no conversion is needed.", e);
             return null;
+        }
+    }
+
+    @Test
+    void testBuilderDefaultLengthForFileAndPath(@TempDir final Path directory) throws IOException {
+        final byte[] data = { 1, 2, 3 };
+        final Path path = Files.write(directory.resolve("input.bin"), data);
+        try (UnsynchronizedByteArrayInputStream input = UnsynchronizedByteArrayInputStream.builder().setFile(path.toFile()).get()) {
+            assertArrayEquals(data, IOUtils.toByteArray(input));
+        }
+        try (UnsynchronizedByteArrayInputStream input = UnsynchronizedByteArrayInputStream.builder().setPath(path).get()) {
+            assertArrayEquals(data, IOUtils.toByteArray(input));
+        }
+    }
+
+    @Test
+    void testBuilderDefaultLengthForInputStreamWithOffset() throws IOException {
+        try (ByteArrayInputStream source = new ByteArrayInputStream(new byte[] { 1, 2, 3 });
+             UnsynchronizedByteArrayInputStream input = UnsynchronizedByteArrayInputStream.builder().setInputStream(source).setOffset(1).get()) {
+            assertEquals(2, input.available());
+            assertArrayEquals(new byte[] { 2, 3 }, IOUtils.toByteArray(input));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, Integer.MAX_VALUE })
+    void testBuilderLengthIndependentOfSetterOrder(final int length) throws IOException {
+        final byte[] data = { 1, 2, 3, 4 };
+        final byte[] expected = Arrays.copyOfRange(data, 1, 1 + Math.min(length, data.length - 1));
+        final Builder lengthFirst = UnsynchronizedByteArrayInputStream.builder().setLength(length).setOffset(1).setByteArray(data);
+        final Builder arrayFirst = UnsynchronizedByteArrayInputStream.builder().setByteArray(data).setOffset(1).setLength(length);
+        try (UnsynchronizedByteArrayInputStream first = lengthFirst.get();
+             UnsynchronizedByteArrayInputStream second = arrayFirst.get()) {
+            assertArrayEquals(expected, IOUtils.toByteArray(first));
+            assertArrayEquals(expected, IOUtils.toByteArray(second));
+        }
+    }
+
+    @Test
+    void testBuilderRejectsNullByteArray() {
+        assertThrows(NullPointerException.class, () -> UnsynchronizedByteArrayInputStream.builder().setByteArray(null));
+    }
+
+    @Test
+    void testBuilderReuseWithDifferentOrigins() throws IOException {
+        final Builder builder = UnsynchronizedByteArrayInputStream.builder().setByteArray(new byte[] { 1 });
+        try (UnsynchronizedByteArrayInputStream input = builder.get()) {
+            assertEquals(1, input.available());
+        }
+        final byte[] data = { 2, 3, 4 };
+        try (ByteArrayInputStream source = new ByteArrayInputStream(data);
+             UnsynchronizedByteArrayInputStream input = builder.setInputStream(source).get()) {
+            assertArrayEquals(data, IOUtils.toByteArray(input));
         }
     }
 
