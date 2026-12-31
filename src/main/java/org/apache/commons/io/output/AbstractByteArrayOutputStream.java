@@ -33,31 +33,24 @@ import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.input.ClosedInputStream;
 
 /**
- * This is the base class for implementing an output stream in which the data
- * is written into a byte array. The buffer automatically grows as data
- * is written to it.
+ * Base class for output streams that store bytes in a sequence of in-memory buffers.
+ *
  * <p>
- * The data can be retrieved using {@code toByteArray()} and
- * {@code toString()}.
- * Closing an {@link AbstractByteArrayOutputStream} has no effect. The methods in
- * this class can be called after the stream has been closed without
- * generating an {@link IOException}.
+ * Subclasses choose the initial buffer size. As the stream grows, it allocates additional buffers without copying previously written bytes.
  * </p>
+ *
  * <p>
- * This is the base for an alternative implementation of the
- * {@link java.io.ByteArrayOutputStream} class. The original implementation
- * only allocates 32 bytes at the beginning. As this class is designed for
- * heavy duty it starts at {@value #DEFAULT_SIZE} bytes. In contrast to the original it doesn't
- * reallocate the whole memory block but allocates additional buffers. This
- * way no buffers need to be garbage collected and the contents don't have
- * to be copied to the new buffer. This class is designed to behave exactly
- * like the original. The only exception is the deprecated
- * {@link java.io.ByteArrayOutputStream#toString(int)} method that has been
- * ignored.
+ * Use {@link #toByteArray()} to copy the contents or {@link #toInputStream()} to read them directly from the buffers.
+ * A call to {@link #reset()} preserves the contents of previously returned input streams.
+ * </p>
+ *
+ * <p>
+ * Closing this stream has no effect. All methods remain available after the stream is closed.
  * </p>
  *
  * @param <T> The AbstractByteArrayOutputStream subclass.
  * @since 2.7
+ * @see java.io.ByteArrayOutputStream
  */
 public abstract class AbstractByteArrayOutputStream<T extends AbstractByteArrayOutputStream<T>> extends OutputStream {
 
@@ -70,19 +63,21 @@ public abstract class AbstractByteArrayOutputStream<T extends AbstractByteArrayO
     protected interface InputStreamConstructor<T extends InputStream> {
 
         /**
-         * Constructs an InputStream subclass.
+         * Constructs an input stream over a range of bytes in the buffer.
          *
          * @param buffer The buffer.
          * @param offset The offset into the buffer.
-         * @param length The length of the buffer.
-         * @return The InputStream subclass.
+         * @param length The number of bytes to read starting at the offset.
+         * @return The new input stream.
          */
         T construct(byte[] buffer, int offset, int length);
     }
 
     static final int DEFAULT_SIZE = 1024;
 
-    /** The list of buffers, which grows and never reduces. */
+    /**
+     * Buffers in write order. A reset clears this list if a previously returned input stream shares the buffers.
+     */
     private final List<byte[]> buffers = new ArrayList<>();
 
     /** The total count of bytes written. */
@@ -131,10 +126,10 @@ public abstract class AbstractByteArrayOutputStream<T extends AbstractByteArrayO
     }
 
     /**
-     * Makes a new buffer available either by allocating
-     * a new one or re-cycling an existing one.
+     * Reuses the next buffer if available or allocates a new one.
      *
-     * @param newCount  The size of the buffer if one is created.
+     * @param newCount The initial buffer size in bytes (nonpositive values select the default) or a sizing hint for later allocations.
+     *                 This parameter is ignored when reusing a buffer.
      */
     protected void needNewBuffer(final int newCount) {
         if (currentBufferIndex < buffers.size() - 1) {
@@ -159,7 +154,7 @@ public abstract class AbstractByteArrayOutputStream<T extends AbstractByteArrayO
     }
 
     /**
-     * See {@link ByteArrayOutputStream#reset()}.
+     * Resets the byte count to zero while preserving the contents of previously returned input streams.
      *
      * @see ByteArrayOutputStream#reset()
      */
@@ -187,9 +182,9 @@ public abstract class AbstractByteArrayOutputStream<T extends AbstractByteArrayO
     }
 
     /**
-     * Returns the current size of the byte array.
+     * Gets the number of bytes currently stored in this stream.
      *
-     * @return The current size of the byte array.
+     * @return The current byte count.
      */
     public abstract int size();
 
@@ -229,9 +224,7 @@ public abstract class AbstractByteArrayOutputStream<T extends AbstractByteArrayO
     }
 
     /**
-     * Gets the current contents of this byte stream as an Input Stream. The
-     * returned stream is backed by buffers of {@code this} stream,
-     * avoiding memory allocation and copy, thus saving space and time.
+     * Gets an input stream over the current contents of this stream without copying the buffered bytes.
      *
      * @return The current contents of this output stream.
      * @see java.io.ByteArrayOutputStream#toByteArray()
@@ -241,9 +234,7 @@ public abstract class AbstractByteArrayOutputStream<T extends AbstractByteArrayO
     public abstract InputStream toInputStream();
 
     /**
-     * Gets the current contents of this byte stream as an Input Stream. The
-     * returned stream is backed by buffers of {@code this} stream,
-     * avoiding memory allocation and copy, thus saving space and time.
+     * Gets an input stream over the current contents of this stream using the given constructor for each buffer containing data.
      *
      * @param <S> The type of the InputStream which makes up
      *            the {@link SequenceInputStream}.
@@ -332,11 +323,12 @@ public abstract class AbstractByteArrayOutputStream<T extends AbstractByteArrayO
     public abstract void write(byte[] b, int off, int len);
 
     /**
-     * Writes the bytes for given CharSequence encoded using a Charset.
+     * Encodes the given character sequence and writes the resulting bytes to this stream.
      *
-     * @param data    The String to convert to bytes. not null.
-     * @param charset The {@link Charset} o encode the {@code String}, null means the default encoding.
+     * @param data The character sequence to encode.
+     * @param charset The charset to use, or {@code null} to use the {@linkplain Charset#defaultCharset() default charset}.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code data} is {@code null}.
      * @since 2.19.0
      */
     public T write(final CharSequence data, final Charset charset) {
