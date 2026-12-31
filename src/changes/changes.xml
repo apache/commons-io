@@ -197,6 +197,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add TempFiles.createOwnerOnly(String, String) with owner-only POSIX permissions, Windows ACLs, and native macOS ACL handling.</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add IORunnable.run(IORunnable, IOConsumer) to preserve an operation's failure while handling cleanup failures, and reuse it in stream and reader cleanup.</action>
       <action type="add" dev="ggregory" due-to="Rodrigo Nascimento, Gary Gregory" issue="IO-415">Support StandardCopyOption.REPLACE_EXISTING in FileUtils.moveFile(File, File, CopyOption...) (#959).</action>
+      <action type="add" dev="ggregory" due-to="PJ Fanning" issue="IO-900">Add UnsynchronizedByteArrayInputStream.readAllBytes(), readNBytes(byte[], int, int), readNBytes(int), skipNBytes(long), and transferTo(OutputStream), which override the InputStream methods on Java 9 and later.</action>
       <!-- UPDATE -->
       <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 98 to 108 (#849).</action>
       <action type="update" dev="ggregory" due-to="Gary Gregory">[test] Bump commons-codec:commons-codec from 1.21.0 to 1.23.0.</action>
