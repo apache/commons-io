@@ -19,14 +19,17 @@ package org.apache.commons.io.output;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +47,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests the alternative {@link ByteArrayOutputStream} implementations.
@@ -70,6 +74,90 @@ class ByteArrayOutputStreamTest {
         }
     }
 
+    /**
+     * Checks that the stream holds its own monitor when delegating to the buffer implementation.
+     */
+    private static final class LockCheckingByteArrayOutputStream extends ByteArrayOutputStream {
+
+        private int arrayWriteCount;
+
+        @Override
+        protected void needNewBuffer(final int newCount) {
+            assertTrue(Thread.holdsLock(this));
+            super.needNewBuffer(newCount);
+        }
+
+        @Override
+        protected void resetImpl() {
+            assertTrue(Thread.holdsLock(this));
+            super.resetImpl();
+        }
+
+        @Override
+        protected byte[] toByteArrayImpl() {
+            assertTrue(Thread.holdsLock(this));
+            return super.toByteArrayImpl();
+        }
+
+        @Override
+        protected <S extends InputStream> InputStream toInputStream(final InputStreamConstructor<S> isConstructor) {
+            assertTrue(Thread.holdsLock(this));
+            return super.toInputStream(isConstructor);
+        }
+
+        @Override
+        protected void writeImpl(final byte[] b, final int off, final int len) {
+            assertTrue(Thread.holdsLock(this));
+            arrayWriteCount++;
+            super.writeImpl(b, off, len);
+        }
+
+        @Override
+        protected int writeImpl(final InputStream in) throws IOException {
+            assertTrue(Thread.holdsLock(this));
+            return super.writeImpl(in);
+        }
+
+        @Override
+        protected void writeImpl(final int b) {
+            assertTrue(Thread.holdsLock(this));
+            super.writeImpl(b);
+        }
+
+        @Override
+        protected void writeToImpl(final OutputStream out) throws IOException {
+            assertTrue(Thread.holdsLock(this));
+            super.writeToImpl(out);
+        }
+    }
+
+    /**
+     * Records the first read buffer size and whether the caller closed the stream.
+     */
+    private static final class TrackingInputStream extends ByteArrayInputStream {
+
+        private boolean closed;
+        private int initialBufferSize;
+
+        private TrackingInputStream(final byte[] data) {
+            super(data);
+        }
+
+        @Override
+        public void close() throws IOException {
+            closed = true;
+            super.close();
+        }
+
+        @Override
+        public int read(final byte[] b, final int off, final int len) {
+            if (initialBufferSize == 0) {
+                initialBufferSize = b.length;
+            }
+            return super.read(b, off, len);
+        }
+    }
+
     private static final class UnsynchronizedByteArrayOutputStreamFactory implements BAOSFactory<UnsynchronizedByteArrayOutputStream> {
 
         @Override
@@ -88,6 +176,17 @@ class ByteArrayOutputStreamTest {
         ASCII_DATA = new byte[64];
         for (byte i = 0; i < ASCII_DATA.length; i++) {
             ASCII_DATA[i] = (byte) (char) ('0' + i);
+        }
+    }
+
+    private static void assertBufferedInputStream(final int expectedSize, final IOFunction<InputStream, InputStream> factory) throws IOException {
+        try (TrackingInputStream input = new TrackingInputStream(ASCII_DATA)) {
+            try (InputStream buffered = factory.apply(input)) {
+                assertEquals(expectedSize, input.initialBufferSize);
+                assertEquals(0, input.available());
+                assertArrayEquals(ASCII_DATA, IOUtils.toByteArray(buffered));
+            }
+            assertFalse(input.closed);
         }
     }
 
@@ -162,6 +261,15 @@ class ByteArrayOutputStreamTest {
     }
 
     @Test
+    void testDefaultInitialBufferSize() throws IOException {
+        try (ByteArrayOutputStream output = new ByteArrayOutputStream();
+                ByteArrayOutputStream zero = new ByteArrayOutputStream(0)) {
+            assertInitialBufferSize(AbstractByteArrayOutputStream.DEFAULT_SIZE, output);
+            assertInitialBufferSize(AbstractByteArrayOutputStream.DEFAULT_SIZE, zero);
+        }
+    }
+
+    @Test
     void testInitialBufferSize() throws IOException {
         final int size = 7;
         try (ByteArrayOutputStream sync = new ByteArrayOutputStream(size);
@@ -217,6 +325,26 @@ class ByteArrayOutputStreamTest {
         }
     }
 
+    @Test
+    void testSynchronizedOperations() throws IOException {
+        try (ByteArrayOutputStream output = new LockCheckingByteArrayOutputStream();
+                ByteArrayInputStream input = new ByteArrayInputStream(new byte[] { 3 })) {
+            output.write(1);
+            output.write(new byte[] { 2 });
+            assertEquals(1, output.write(input));
+            final byte[] expected = { 1, 2, 3 };
+            assertArrayEquals(expected, output.toByteArray());
+            try (InputStream snapshot = output.toInputStream()) {
+                assertArrayEquals(expected, IOUtils.toByteArray(snapshot));
+            }
+            final java.io.ByteArrayOutputStream copy = new java.io.ByteArrayOutputStream();
+            output.writeTo(copy);
+            assertArrayEquals(expected, copy.toByteArray());
+            output.reset();
+            assertEquals(0, output.size());
+        }
+    }
+
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("toBufferedInputStreamFunctionFactories")
     void testToBufferedInputStream(final String baosName, final IOFunction<InputStream, InputStream> toBufferedInputStreamFunction) throws IOException {
@@ -228,6 +356,13 @@ class ByteArrayOutputStreamTest {
                 assertArrayEquals(data, IOUtils.toByteArray(buffered));
             }
         }
+    }
+
+    @Test
+    void testToBufferedInputStreamBufferSizeAndOwnership() throws IOException {
+        assertBufferedInputStream(AbstractByteArrayOutputStream.DEFAULT_SIZE, ByteArrayOutputStream::toBufferedInputStream);
+        assertBufferedInputStream(AbstractByteArrayOutputStream.DEFAULT_SIZE, input -> ByteArrayOutputStream.toBufferedInputStream(input, 0));
+        assertBufferedInputStream(3, input -> ByteArrayOutputStream.toBufferedInputStream(input, 3));
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
@@ -260,6 +395,12 @@ class ByteArrayOutputStreamTest {
     void testToBufferedInputStreamFailure(final String baosName, final IOFunction<InputStream, InputStream> toBufferedInputStreamFunction) {
         final IOException failure = new IOException("read");
         assertSame(failure, assertThrows(IOException.class, () -> toBufferedInputStreamFunction.apply(new BrokenInputStream(() -> failure))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { -1, Integer.MIN_VALUE })
+    void testToBufferedInputStreamRejectsNegativeSizeBeforeReading(final int size) {
+        assertThrows(IllegalArgumentException.class, () -> ByteArrayOutputStream.toBufferedInputStream(BrokenInputStream.INSTANCE, size));
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
@@ -573,6 +714,15 @@ class ByteArrayOutputStreamTest {
         }
     }
 
+    @Test
+    void testWriteNullByteArray() throws IOException {
+        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            assertThrows(NullPointerException.class, () -> output.write((byte[]) null));
+            assertThrows(NullPointerException.class, () -> output.write(null, 0, 1));
+            assertThrows(NullPointerException.class, () -> output.write(null, 0, 0));
+        }
+    }
+
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("baosFactories")
     void testWriteRepeat(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
@@ -726,6 +876,17 @@ class ByteArrayOutputStreamTest {
             baout.write(data, data.length, 0);
             assertEquals(data.length, baout.size());
             assertArrayEquals(data, baout.toByteArray());
+        }
+    }
+
+    @Test
+    void testWriteZeroSkipsWriteImpl() throws IOException {
+        try (LockCheckingByteArrayOutputStream output = new LockCheckingByteArrayOutputStream()) {
+            final byte[] data = { 1 };
+            output.write(data, 0, 1);
+            assertEquals(1, output.arrayWriteCount);
+            output.write(data, data.length, 0);
+            assertEquals(1, output.arrayWriteCount);
         }
     }
 
