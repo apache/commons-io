@@ -24,7 +24,6 @@ import java.io.OutputStream;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.build.AbstractOrigin;
 import org.apache.commons.io.build.AbstractStreamBuilder;
-import org.apache.commons.io.function.Uncheck;
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream;
 
 /**
@@ -209,21 +208,17 @@ public final class UnsynchronizedByteArrayOutputStream extends AbstractByteArray
     @Override
     public InputStream toInputStream() {
         // @formatter:off
-        return toInputStream((buffer, offset, length) -> Uncheck
-                .get(() -> UnsynchronizedByteArrayInputStream.builder()
-                        .setByteArray(buffer)
-                        .setOffset(offset)
-                        .setLength(length)
-                        .get()));
+        return toInputStream((buffer, offset, length) -> UnsynchronizedByteArrayInputStream.builder()
+                .setByteArray(buffer)
+                .setOffset(offset)
+                .setLength(length)
+                .getUnchecked());
         // @formatter:on
     }
 
     @Override
     public void write(final byte[] b, final int off, final int len) {
         IOUtils.checkFromIndexSize(b, off, len);
-        if (len == 0) {
-            return;
-        }
         writeImpl(b, off, len);
     }
 
