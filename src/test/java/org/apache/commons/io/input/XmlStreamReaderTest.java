@@ -26,8 +26,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.Charset;
@@ -48,6 +51,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junitpioneer.jupiter.DefaultLocale;
+
+import com.sun.net.httpserver.HttpServer;
 
 /**
  * Tests {@link XmlStreamReader}.
@@ -282,8 +287,11 @@ class XmlStreamReaderTest {
 
     @Test
     protected void testConstructorURLConnectionInput() throws IOException {
-        try (XmlStreamReader reader = new XmlStreamReader(new URL("https://www.apache.org/").openConnection(), UTF_8)) {
-            // do nothing
+        final HttpServer server = startXmlServer();
+        try (XmlStreamReader reader = new XmlStreamReader(serverUrl(server).openConnection(), UTF_8)) {
+            assertEquals(UTF_8, reader.getEncoding());
+        } finally {
+            server.stop(0);
         }
     }
 
@@ -294,9 +302,34 @@ class XmlStreamReaderTest {
 
     @Test
     protected void testConstructorURLInput() throws IOException {
-        try (XmlStreamReader reader = new XmlStreamReader(new URL("https://www.apache.org/"))) {
-            // do nothing
+        final HttpServer server = startXmlServer();
+        try (XmlStreamReader reader = new XmlStreamReader(serverUrl(server))) {
+            assertEquals(UTF_8, reader.getEncoding());
+        } finally {
+            server.stop(0);
         }
+    }
+
+    /**
+     * Starts an HTTP server on the loopback interface that serves a small XML document, so that the URL tests do not
+     * depend on network access.
+     */
+    private static HttpServer startXmlServer() throws IOException {
+        final HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            final byte[] body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><root/>".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "text/xml; charset=UTF-8");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        return server;
+    }
+
+    private static URL serverUrl(final HttpServer server) throws IOException {
+        return new URL("http", server.getAddress().getHostString(), server.getAddress().getPort(), "/");
     }
 
     @Test
