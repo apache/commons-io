@@ -207,7 +207,7 @@ public final class UnsynchronizedBufferedInputStream extends UnsynchronizedFilte
             }
             return result;
         }
-        if (markPos == 0 && pos == localBuf.length && markLimit > localBuf.length) {
+        if (markPos == 0 && pos == localBuf.length) {
             localBuf = buffer = Arrays.copyOf(localBuf, Input.nextBufferLength(localBuf.length, markLimit));
         } else if (markPos > 0) {
             System.arraycopy(localBuf, markPos, localBuf, 0, localBuf.length - markPos);
