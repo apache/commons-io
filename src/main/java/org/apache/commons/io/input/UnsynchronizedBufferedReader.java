@@ -120,15 +120,6 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
     }
 
     /**
-     * Peeks at the next input character, refilling the buffer if necessary. If this character is a newline character ("\n"), it is discarded.
-     */
-    final void chompNewline() throws IOException {
-        if ((bufPos != end || fillBuf() != EOF) && buf[bufPos] == LF) {
-            bufPos++;
-        }
-    }
-
-    /**
      * Closes this reader. This implementation closes the buffered source reader and releases the buffer. Nothing is done if this reader has already been
      * closed.
      *
@@ -144,12 +135,11 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
     }
 
     /**
-     * Fills the buffer with characters. It is an error to call this method when the buffer still contains data, that is, if {@code pos < end}.
+     * Fills the buffer with characters. It is an error to call this method when the buffer still contains data, that is, if {@code bufPos < end}.
      *
-     * @return The number of bytes read into the buffer, or -1 if the end of the source stream has been reached.
+     * @return The number of characters read into the buffer, or -1 if the end of the source reader has been reached.
      */
     private int fillBuf() throws IOException {
-        // assert(pos == end);
         if (mark == EOF || bufPos - mark >= markLimit) {
             /* mark isn't set or has exceeded its limit. use the whole buffer */
             final int result = in.read(buf, 0, buf.length);
@@ -160,16 +150,15 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
             }
             return result;
         }
-        if (mark == 0 && bufPos == buf.length && markLimit > buf.length) {
-            buf = Arrays.copyOf(buf, Input.nextBufferLength(buf.length, markLimit));
-        } else if (mark > 0) {
+        if (mark > 0) {
             /* make room by shifting the buffered data to left mark positions */
             System.arraycopy(buf, mark, buf, 0, buf.length - mark);
             bufPos -= mark;
             end -= mark;
             mark = 0;
+        } else if (bufPos == buf.length) {
+            buf = Arrays.copyOf(buf, Input.nextBufferLength(buf.length, markLimit));
         }
-        /* Set the new position and mark position */
         final int count = in.read(buf, bufPos, buf.length - bufPos);
         if (count != EOF) {
             end += count;
@@ -387,30 +376,20 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
             return EOF;
         }
         int outstanding = length;
-        while (outstanding > 0) {
-            /*
-             * If there are bytes in the buffer, grab those first.
-             */
+        do {
             final int available = end - bufPos;
             if (available > 0) {
-                final int count = available >= outstanding ? outstanding : available;
+                final int count = Math.min(available, outstanding);
                 System.arraycopy(buf, bufPos, buffer, offset, count);
                 bufPos += count;
                 offset += count;
                 outstanding -= count;
             }
-            /*
-             * Before attempting to read from the underlying stream, make sure we really, really want to. We won't bother if we're done, or if we've already got
-             * some bytes and reading from the underlying stream would block.
-             */
+            // Avoid blocking for more input after a partial read.
             if (outstanding == 0 || outstanding < length && !in.ready()) {
                 break;
             }
-            // assert(pos == end);
-            /*
-             * If we're unmarked and the requested size is greater than our buffer, read the bytes directly into the caller's buffer. We don't read into smaller
-             * buffers because that could result in a many reads.
-             */
+            // Bypass the buffer for large reads when there is no mark to preserve.
             if ((mark == -1 || bufPos - mark >= markLimit) && outstanding >= buf.length) {
                 final int count = in.read(buffer, offset, outstanding);
                 if (count > 0) {
@@ -419,13 +398,10 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
                 }
                 break; // assume the source stream gave us all that it could
             }
-            if (fillBuf() == EOF) {
-                break; // source is exhausted
-            }
-        }
+        } while (fillBuf() != EOF);
         final int count = length - outstanding;
         incPos(count);
-        return count > 0 || count == length ? count : EOF;
+        return count > 0 ? count : EOF;
     }
 
     /**
@@ -486,29 +462,18 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
                 skipLineFeed(false);
                 return result.toString();
             }
-            // attempt to fill buffer
             if (fillBuf() == EOF) {
-                // characters or null.
                 incPos(result.length());
-                return result.length() > 0 || eol != NUL ? result.toString() : null;
+                return result.toString();
             }
             for (int charPos = bufPos; charPos < end; charPos++) {
                 final char c = buf[charPos];
                 if (eol != NUL) {
-                    long eolLength = 1;
-                    if (eol == CR && c == LF) {
-                        if (charPos > bufPos) {
-                            result.append(buf, bufPos, charPos - bufPos - 1);
-                        }
-                        bufPos = charPos + 1;
-                        eolLength++;
-                    } else {
-                        if (charPos > bufPos) {
-                            result.append(buf, bufPos, charPos - bufPos - 1);
-                        }
-                        bufPos = charPos;
-                    }
-                    incPos(result.length() + eolLength);
+                    // The preceding character in this buffer was the line terminator.
+                    result.append(buf, bufPos, charPos - bufPos - 1);
+                    final boolean crlf = eol == CR && c == LF;
+                    bufPos = crlf ? charPos + 1 : charPos;
+                    incPos(result.length() + (crlf ? 2L : 1L));
                     return result.toString();
                 }
                 if (c == LF || c == CR) {
@@ -579,37 +544,21 @@ public class UnsynchronizedBufferedReader extends UnsynchronizedReader {
             throw new IllegalArgumentException();
         }
         checkOpen();
-        if (amount < 1) {
+        if (amount == 0 || !skipLineFeed(true)) {
             return 0;
         }
-        if (!skipLineFeed(true)) {
-            return 0;
-        }
-        if (end - bufPos >= amount) {
-            bufPos += Math.toIntExact(amount);
-            incPos(amount);
-            return amount;
-        }
-        long read = end - bufPos;
-        bufPos = end;
-        while (read < amount) {
-            if (fillBuf() == EOF) {
-                incPos(read);
-                return read;
+        long skipped = 0;
+        while (skipped < amount) {
+            if (bufPos == end && fillBuf() == EOF) {
+                break;
             }
-            if (end - bufPos >= amount - read) {
-                bufPos += Math.toIntExact(amount - read);
-                incPos(amount);
-                return amount;
-            }
-            // Couldn't get all the characters, skip what we read
-            read += end - bufPos;
-            bufPos = end;
+            final int count = Math.toIntExact(Math.min(amount - skipped, end - bufPos));
+            bufPos += count;
+            skipped += count;
         }
-        incPos(amount);
-        return amount;
+        incPos(skipped);
+        return skipped;
     }
-
 
     /**
      * Unwraps this instance by returning the underlying {@link Reader}.
