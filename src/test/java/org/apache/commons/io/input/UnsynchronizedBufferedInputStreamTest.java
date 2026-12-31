@@ -73,6 +73,18 @@ class UnsynchronizedBufferedInputStreamTest {
     byte[] ibuf = new byte[BUFFER_SIZE];
 
     /**
+     * Checks that operations requiring a source fail when the source is unavailable.
+     *
+     * @param input The stream to test.
+     */
+    private static void assertSourceUnavailable(final UnsynchronizedBufferedInputStream input) {
+        assertThrows(IOException.class, input::available);
+        assertThrows(IOException.class, input::read);
+        assertThrows(IOException.class, () -> input.read(new byte[1]));
+        assertThrows(IOException.class, () -> input.skip(1));
+    }
+
+    /**
      * Creates combinations of buffer sizes, source read sizes, mark positions, and limits.
      *
      * @return The argument combinations.
@@ -256,6 +268,26 @@ class UnsynchronizedBufferedInputStreamTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { -1, 0 })
+    void testBuilderRejectsNonPositiveCheckedBufferSize(final int checkedSize) {
+        final Builder builder = builder().setByteArray(IOUtils.EMPTY_BYTE_ARRAY).setBufferSizeChecker(size -> checkedSize).setBufferSize(1);
+        assertThrows(IllegalArgumentException.class, builder::get);
+    }
+
+    @Test
+    void testBuilderReturnsNullSource() throws IOException {
+        final Builder builder = new Builder() {
+            @Override
+            public InputStream getInputStream() {
+                return null;
+            }
+        };
+        try (UnsynchronizedBufferedInputStream input = builder.get()) {
+            assertSourceUnavailable(input);
+        }
+    }
+
     /**
      * Tests {@link UnsynchronizedBufferedInputStream#close()}.
      *
@@ -304,6 +336,36 @@ class UnsynchronizedBufferedInputStreamTest {
             thread.start();
             assertThrows(IOException.class, () -> bufin.read(new byte[100], 0, 99), "Should throw IOException");
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testCloseClosesSourceOnce(final boolean failOnClose) throws IOException {
+        final AtomicInteger closeCalls = new AtomicInteger();
+        final IOException failure = new IOException("Close failed");
+        final InputStream source = new ByteArrayInputStream(new byte[] { 1, 2 }) {
+            @Override
+            public void close() throws IOException {
+                closeCalls.incrementAndGet();
+                if (failOnClose) {
+                    throw failure;
+                }
+                super.close();
+            }
+        };
+        try (UnsynchronizedBufferedInputStream input = builder().setInputStream(source).setBufferSize(2).get()) {
+            input.mark(2);
+            assertEquals(1, input.read());
+            if (failOnClose) {
+                assertSame(failure, assertThrows(IOException.class, input::close));
+            } else {
+                input.close();
+            }
+            assertEquals(1, closeCalls.get());
+            assertSourceUnavailable(input);
+            assertThrows(IOException.class, input::reset);
+        }
+        assertEquals(1, closeCalls.get());
     }
 
     /*
@@ -682,6 +744,65 @@ class UnsynchronizedBufferedInputStreamTest {
             bufin.read();
             final int result = bufin.read(new byte[2], 0, 2);
             assertEquals(1, result, () -> "Incorrect result: " + result);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 2, 8 })
+    void testReadBulkAtEndOfStream(final int bufferSize) throws IOException {
+        // Overestimate availability so the stream tries to read again after a short read.
+        final InputStream source = new ByteArrayInputStream(new byte[] { 1, 2 }) {
+            @Override
+            public int available() {
+                return 1;
+            }
+        };
+        try (UnsynchronizedBufferedInputStream input = builder().setInputStream(source).setBufferSize(bufferSize).get()) {
+            // A four-byte request bypasses the smaller buffer and uses the larger one.
+            final byte[] dest = { -1, -1, -1, -1, -1, -1 };
+            final byte[] expected = { -1, 1, 2, -1, -1, -1 };
+            assertEquals(2, input.read(dest, 1, 4));
+            assertArrayEquals(expected, dest);
+            assertEquals(-1, input.read(dest, 1, 4));
+            assertArrayEquals(expected, dest);
+        }
+    }
+
+    @Test
+    void testReadClosedDuringRefill() throws IOException {
+        final AtomicReference<InputStream> wrapper = new AtomicReference<>();
+        final InputStream source = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                wrapper.get().close();
+                return 1;
+            }
+        };
+        try (UnsynchronizedBufferedInputStream input = builder().setInputStream(source).setBufferSize(1).get()) {
+            wrapper.set(input);
+            assertThrows(IOException.class, input::read);
+            assertSourceUnavailable(input);
+        }
+    }
+
+    @Test
+    void testReadWhenSourceReturnsZero() throws IOException {
+        final InputStream source = new ByteArrayInputStream(new byte[] { (byte) 0xFF }) {
+            private boolean first = true;
+
+            @Override
+            public int read(final byte[] buffer, final int offset, final int length) {
+                if (first) {
+                    first = false;
+                    return 0;
+                }
+                return super.read(buffer, offset, length);
+            }
+        };
+        try (UnsynchronizedBufferedInputStream input = builder().setInputStream(source).get()) {
+            assertEquals(-1, input.read());
+            assertEquals(255, input.read());
+            assertEquals(-1, input.read());
         }
     }
 
