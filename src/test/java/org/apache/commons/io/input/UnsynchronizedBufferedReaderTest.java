@@ -30,11 +30,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.CharArrayReader;
+import java.io.FilterReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PipedReader;
 import java.io.Reader;
 import java.io.StringReader;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.ReadOnlyBufferException;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -60,6 +64,49 @@ import org.junit.jupiter.params.provider.ValueSource;
 class UnsynchronizedBufferedReaderTest {
 
     /**
+     * Records source operations and can fail a close before closing the source.
+     */
+    private static final class CloseTrackingReader extends FilterReader {
+
+        private int readCalls;
+        private int readyCalls;
+        private int closeCalls;
+        private IOException closeFailure;
+
+        /**
+         * Constructs a source with observable close behavior.
+         *
+         * @param data The source data.
+         */
+        private CloseTrackingReader(final String data) {
+            super(new StringReader(data));
+        }
+
+        @Override
+        public void close() throws IOException {
+            closeCalls++;
+            if (closeFailure != null) {
+                final IOException failure = closeFailure;
+                closeFailure = null;
+                throw failure;
+            }
+            super.close();
+        }
+
+        @Override
+        public int read(final char[] buffer, final int offset, final int length) throws IOException {
+            readCalls++;
+            return super.read(buffer, offset, length);
+        }
+
+        @Override
+        public boolean ready() throws IOException {
+            readyCalls++;
+            return super.ready();
+        }
+    }
+
+    /**
      * Supplies a line ending in CR before making its remaining input ready.
      */
     private static final class DeferredTailReader extends StringReader {
@@ -70,6 +117,7 @@ class UnsynchronizedBufferedReaderTest {
         private int readCalls;
         private boolean tailReady;
         private boolean failNextRead;
+        private IOException readyFailure;
 
         /**
          * Constructs a source with a separately controlled tail.
@@ -102,7 +150,12 @@ class UnsynchronizedBufferedReaderTest {
         }
 
         @Override
-        public boolean ready() {
+        public boolean ready() throws IOException {
+            if (readyFailure != null) {
+                final IOException failure = readyFailure;
+                readyFailure = null;
+                throw failure;
+            }
             return tailReady && sourcePosition < sourceLength;
         }
     }
@@ -144,6 +197,86 @@ class UnsynchronizedBufferedReaderTest {
     @AfterEach
     protected void afterEach() {
         IOUtils.closeQuietly(reader);
+    }
+
+    /**
+     * Checks that closed operations fail without consulting the source.
+     *
+     * @param input The closed reader.
+     */
+    private void assertClosedOperations(final UnsynchronizedBufferedReader input) {
+        assertTrue(input.isClosed());
+        assertThrows(IOException.class, input::read);
+        assertThrows(IOException.class, () -> input.read(new char[1]));
+        assertThrows(IOException.class, () -> input.read(new char[0]));
+        assertThrows(IOException.class, input::readLine);
+        assertThrows(IOException.class, input::peek);
+        assertThrows(IOException.class, () -> input.peek(new char[1]));
+        assertThrows(IOException.class, () -> input.peek(new char[0]));
+        assertThrows(IOException.class, input::ready);
+        assertThrows(IOException.class, () -> input.skip(1));
+        assertThrows(IOException.class, () -> input.skip(0));
+        assertThrows(IOException.class, () -> input.mark(0));
+        assertThrows(IOException.class, input::reset);
+        for (final boolean direct : new boolean[] { false, true }) {
+            assertThrows(IOException.class, () -> input.read(createCharBuffer(0, direct)));
+            assertThrows(IOException.class, () -> input.read(createCharBuffer(1, direct)));
+        }
+    }
+
+    /**
+     * Creates combinations of reader buffers, destination buffers, and destination windows.
+     *
+     * @return The argument combinations.
+     */
+    private static Stream<Arguments> charBufferCases() {
+        return IntStream.of(1, 2, 3, 8).boxed().flatMap(bufferSize ->
+            Stream.of(false, true).flatMap(direct ->
+                Stream.of(false, true).flatMap(sliced ->
+                    IntStream.of(0, 1, bufferSize + 1, 16).mapToObj(length -> Arguments.of(bufferSize, direct, sliced, length)))));
+    }
+
+    /**
+     * Creates combinations of reader buffer sizes and heap or direct destinations.
+     *
+     * @return The argument combinations.
+     */
+    private static Stream<Arguments> charBufferTypes() {
+        return IntStream.of(1, 2, 3, 8).boxed().flatMap(bufferSize ->
+            Stream.of(false, true).map(direct -> Arguments.of(bufferSize, direct)));
+    }
+
+    /**
+     * Allocates a writable character buffer.
+     *
+     * @param capacity The buffer capacity.
+     * @param direct Whether to use direct storage.
+     * @return The buffer.
+     */
+    private CharBuffer createCharBuffer(final int capacity, final boolean direct) {
+        return direct ? ByteBuffer.allocateDirect(capacity * Character.BYTES).asCharBuffer() : CharBuffer.allocate(capacity);
+    }
+
+    /**
+     * Creates a source whose first readiness query fails.
+     *
+     * @param data The source data.
+     * @param failure The readiness failure.
+     * @return The source.
+     */
+    private StringReader createReadyFailingReader(final String data, final IOException failure) {
+        return new StringReader(data) {
+            private boolean failed;
+
+            @Override
+            public boolean ready() throws IOException {
+                if (!failed) {
+                    failed = true;
+                    throw failure;
+                }
+                return super.ready();
+            }
+        };
     }
 
     /**
@@ -281,6 +414,66 @@ class UnsynchronizedBufferedReaderTest {
         reader = new UnsynchronizedBufferedReader(new StringReader(LINES));
         reader.close();
         assertThrows(IOException.class, reader::read);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testCloseClosesSourceOnce(final int bufferSize) throws IOException {
+        for (final boolean prefill : new boolean[] { false, true }) {
+            final CloseTrackingReader source = new CloseTrackingReader("abcdef");
+            try (UnsynchronizedBufferedReader input = new UnsynchronizedBufferedReader(source, bufferSize)) {
+                input.mark(6);
+                if (prefill) {
+                    assertEquals('a', input.read());
+                }
+                final long position = input.getPosition();
+                final int reads = source.readCalls;
+                final int readyCalls = source.readyCalls;
+                input.close();
+                assertEquals(1, source.closeCalls);
+                assertClosedOperations(input);
+                input.close();
+                assertEquals(1, source.closeCalls);
+                assertEquals(reads, source.readCalls);
+                assertEquals(readyCalls, source.readyCalls);
+                assertEquals(position, input.getPosition());
+            }
+            assertEquals(1, source.closeCalls);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testCloseFailureCanBeRetried(final int bufferSize) throws IOException {
+        final IOException failure = new IOException("Close failure");
+        final CloseTrackingReader source = new CloseTrackingReader("abcdef");
+        source.closeFailure = failure;
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        reader.mark(6);
+        assertEquals('a', reader.read());
+        assertSame(failure, assertThrows(IOException.class, reader::close));
+        assertEquals(1, source.closeCalls);
+        assertFalse(reader.isClosed());
+        assertEquals(1, reader.getPosition());
+        assertTrue(reader.ready());
+        assertEquals('b', reader.peek());
+        reader.reset();
+        assertEquals(0, reader.getPosition());
+        final CharBuffer target = CharBuffer.allocate(3);
+        assertEquals(3, reader.read(target));
+        target.flip();
+        assertEquals("abc", target.toString());
+        assertEquals(3, reader.getPosition());
+        reader.close();
+        assertEquals(2, source.closeCalls);
+        final int reads = source.readCalls;
+        final int readyCalls = source.readyCalls;
+        assertClosedOperations(reader);
+        reader.close();
+        assertEquals(2, source.closeCalls);
+        assertEquals(reads, source.readCalls);
+        assertEquals(readyCalls, source.readyCalls);
+        assertEquals(3, reader.getPosition());
     }
 
     @Test
@@ -1059,6 +1252,146 @@ class UnsynchronizedBufferedReaderTest {
         }
     }
 
+    @ParameterizedTest
+    @MethodSource("charBufferCases")
+    void testReadCharBuffer(final int bufferSize, final boolean direct, final boolean sliced, final int length) throws IOException {
+        final String data = "a\0\u00ff\u8765\uD83D\uDE00bcdefghijklmnopqrstuvwxyz";
+        final CharBuffer storage = createCharBuffer(length + 6, direct);
+        for (int i = 0; i < storage.capacity(); i++) {
+            storage.put(i, '-');
+        }
+        final CharBuffer target;
+        final int offset;
+        if (sliced) {
+            storage.position(2);
+            storage.limit(storage.capacity() - 2);
+            target = storage.slice();
+            offset = 2;
+        } else {
+            target = storage;
+            offset = 0;
+        }
+        target.position(1);
+        target.limit(length + 1);
+        reader = new UnsynchronizedBufferedReader(new StringReader(data), bufferSize);
+        assertEquals('a', reader.read());
+        reader.mark(data.length());
+        assertEquals(length, reader.read(target));
+        assertEquals(length + 1, target.position());
+        assertEquals(length + 1, target.limit());
+        assertEquals(length + 1, reader.getPosition());
+        final CharBuffer contents = storage.duplicate();
+        contents.clear();
+        for (int i = 0; i < contents.capacity(); i++) {
+            final char expected = i > offset && i <= offset + length ? data.charAt(i - offset) : '-';
+            assertEquals(expected, contents.get(i));
+        }
+        reader.reset();
+        assertEquals(1, reader.getPosition());
+        assertEquals(data.charAt(1), reader.read());
+    }
+
+    @ParameterizedTest
+    @MethodSource("charBufferTypes")
+    void testReadCharBufferAtEndOfInput(final int bufferSize, final boolean direct) throws IOException {
+        for (final String data : new String[] { "", "abc" }) {
+            try (UnsynchronizedBufferedReader input = new UnsynchronizedBufferedReader(new StringReader(data), bufferSize)) {
+                final CharBuffer target = createCharBuffer(8, direct);
+                assertEquals(data.isEmpty() ? EOF : data.length(), input.read(target));
+                assertEquals(data.length(), target.position());
+                assertEquals(data.length(), input.getPosition());
+                assertEquals(EOF, input.read(target));
+                assertEquals(data.length(), target.position());
+                assertEquals(data.length(), input.getPosition());
+                target.flip();
+                assertEquals(data, target.toString());
+                target.position(target.limit());
+                assertEquals(0, input.read(target));
+                assertEquals(data.length(), input.getPosition());
+            }
+        }
+    }
+
+    @Test
+    void testReadCharBufferNull() throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abc"), 1);
+        reader.mark(3);
+        assertThrows(NullPointerException.class, () -> reader.read((CharBuffer) null));
+        assertEquals(0, reader.getPosition());
+        assertEquals('a', reader.read());
+        reader.reset();
+        assertEquals(0, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @MethodSource("charBufferTypes")
+    void testReadCharBufferReadOnly(final int bufferSize, final boolean direct) throws IOException {
+        reader = new UnsynchronizedBufferedReader(new StringReader("abc"), bufferSize);
+        final CharBuffer target = createCharBuffer(3, direct).asReadOnlyBuffer();
+        assertThrows(ReadOnlyBufferException.class, () -> reader.read(target));
+        assertEquals(0, target.position());
+        assertEquals(3, target.limit());
+        // The inherited Reader implementation may consume input before rejecting a read-only buffer on older JDKs.
+        assertFalse(reader.isClosed());
+    }
+
+    @ParameterizedTest
+    @MethodSource("charBufferTypes")
+    void testReadCharBufferShortReads(final int bufferSize, final boolean direct) throws IOException {
+        final String data = "abcdefghij";
+        final StringReader source = new StringReader(data) {
+            @Override
+            public int read(final char[] buffer, final int offset, final int length) throws IOException {
+                return super.read(buffer, offset, Math.min(2, length));
+            }
+
+            @Override
+            public boolean ready() {
+                return false;
+            }
+        };
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        final CharBuffer target = createCharBuffer(data.length() + 1, direct);
+        int total = 0;
+        int count;
+        while ((count = reader.read(target)) != EOF) {
+            assertTrue(count > 0 && count <= 2);
+            total += count;
+            assertEquals(total, target.position());
+            assertEquals(total, reader.getPosition());
+        }
+        assertEquals(data.length(), total);
+        target.flip();
+        assertEquals(data, target.toString());
+    }
+
+    @ParameterizedTest
+    @MethodSource("charBufferTypes")
+    void testReadCharBufferWithDeferredLineFeed(final int bufferSize, final boolean direct) throws IOException {
+        final DeferredTailReader source = new DeferredTailReader("abc", "\nZ");
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        assertEquals("abc", reader.readLine());
+        assertEquals(4, reader.getPosition());
+        final int reads = source.readCalls;
+        assertEquals(0, reader.read(createCharBuffer(0, direct)));
+        assertEquals(reads, source.readCalls);
+        assertEquals(4, reader.getPosition());
+        reader.mark(2);
+        source.tailReady = true;
+        final CharBuffer target = createCharBuffer(8, direct);
+        assertEquals(1, reader.read(target));
+        assertEquals('Z', target.get(0));
+        assertEquals(1, target.position());
+        assertEquals(6, reader.getPosition());
+        reader.reset();
+        assertEquals(4, reader.getPosition());
+        target.clear();
+        assertEquals(1, reader.read(target));
+        assertEquals('Z', target.get(0));
+        assertEquals(1, target.position());
+        assertEquals(6, reader.getPosition());
+    }
+
     /**
      * Tests {@link UnsynchronizedBufferedReader#read(char[], int, int)}.
      *
@@ -1533,6 +1866,149 @@ class UnsynchronizedBufferedReaderTest {
         assertEquals(0, reader.getPosition());
         assertTrue(reader.ready());
         assertEquals(0, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testReadyFailurePreservesMark(final int bufferSize) throws IOException {
+        final IOException failure = new IOException("Ready failure");
+        reader = new UnsynchronizedBufferedReader(createReadyFailingReader("abc", failure), bufferSize);
+        reader.mark(3);
+        assertSame(failure, assertThrows(IOException.class, reader::ready));
+        assertEquals(0, reader.getPosition());
+        assertFalse(reader.isClosed());
+        assertTrue(reader.ready());
+        assertEquals('a', reader.read());
+        reader.reset();
+        assertEquals(0, reader.getPosition());
+        assertEquals('a', reader.read());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testReadyFailurePreservesDeferredLineFeed(final int bufferSize) throws IOException {
+        for (final boolean markBeforeLine : new boolean[] { false, true }) {
+            final IOException failure = new IOException("Deferred ready failure");
+            final DeferredTailReader source = new DeferredTailReader("abc", "\nZ");
+            try (UnsynchronizedBufferedReader input = new UnsynchronizedBufferedReader(source, bufferSize)) {
+                if (markBeforeLine) {
+                    input.mark(16);
+                }
+                assertEquals("abc", input.readLine());
+                if (!markBeforeLine) {
+                    input.mark(2);
+                }
+                source.tailReady = true;
+                source.readyFailure = failure;
+                final int reads = source.readCalls;
+                assertSame(failure, assertThrows(IOException.class, input::ready));
+                assertEquals(reads, source.readCalls);
+                assertEquals(4, input.getPosition());
+                assertTrue(input.ready());
+                assertEquals(5, input.getPosition());
+                assertEquals('Z', input.read());
+                assertEquals(6, input.getPosition());
+                input.reset();
+                assertEquals(markBeforeLine ? 0 : 4, input.getPosition());
+                if (markBeforeLine) {
+                    assertEquals("abc", input.readLine());
+                }
+                assertEquals('Z', input.read());
+                assertEquals(6, input.getPosition());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 2, 3, 8 })
+    void testReadyUsesBufferedDataBeforeSource(final int bufferSize) throws IOException {
+        final IOException failure = new IOException("Source not ready");
+        final AtomicInteger readyCalls = new AtomicInteger();
+        final String data = "abcdefghijklmnop";
+        final StringReader source = new StringReader(data) {
+            @Override
+            public boolean ready() throws IOException {
+                readyCalls.incrementAndGet();
+                throw failure;
+            }
+        };
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        for (int i = 0; i < bufferSize; i++) {
+            assertEquals(data.charAt(i), reader.read());
+            if (i < bufferSize - 1) {
+                assertTrue(reader.ready());
+                assertEquals(i + 1, reader.getPosition());
+                assertEquals(0, readyCalls.get());
+            }
+        }
+        assertSame(failure, assertThrows(IOException.class, reader::ready));
+        assertEquals(1, readyCalls.get());
+        assertEquals(bufferSize, reader.getPosition());
+        assertEquals(data.charAt(bufferSize), reader.read());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testPeekRestoresStateAfterReadyFailure(final int bufferSize) throws IOException {
+        final IOException failure = new IOException("Peek ready failure");
+        reader = new UnsynchronizedBufferedReader(createReadyFailingReader("abcdef", failure), bufferSize);
+        assertEquals('a', reader.read());
+        reader.mark(5);
+        assertEquals('b', reader.read());
+        assertSame(failure, assertThrows(IOException.class, () -> reader.peek(new char[8])));
+        assertEquals(2, reader.getPosition());
+        reader.reset();
+        assertEquals(1, reader.getPosition());
+        assertEquals('b', reader.read());
+        final char[] chars = new char[8];
+        assertEquals(4, reader.peek(chars));
+        assertEquals("cdef", new String(chars, 0, 4));
+        assertEquals(2, reader.getPosition());
+        assertEquals('c', reader.read());
+        reader.reset();
+        assertEquals(1, reader.getPosition());
+        assertEquals('b', reader.read());
+    }
+
+    @ParameterizedTest
+    @MethodSource("charBufferTypes")
+    void testReadCharBufferMarkSurvivesReadyFailure(final int bufferSize, final boolean direct) throws IOException {
+        final IOException failure = new IOException("CharBuffer ready failure");
+        reader = new UnsynchronizedBufferedReader(createReadyFailingReader("abcdef", failure), bufferSize);
+        assertEquals('a', reader.read());
+        reader.mark(5);
+        assertEquals('b', reader.read());
+        final CharBuffer target = createCharBuffer(8, direct);
+        assertSame(failure, assertThrows(IOException.class, () -> reader.read(target)));
+        assertEquals(0, target.position());
+        assertEquals(8, target.limit());
+        reader.reset();
+        assertEquals(1, reader.getPosition());
+        target.clear();
+        assertEquals(5, reader.read(target));
+        target.flip();
+        assertEquals("bcdef", target.toString());
+        assertEquals(6, reader.getPosition());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 8 })
+    void testReadLinePreservesDeferredLineFeedAfterReadyFailure(final int bufferSize) throws IOException {
+        final IOException failure = new IOException("Line ready failure");
+        final DeferredTailReader source = new DeferredTailReader("abc", "\nZ");
+        source.readyFailure = failure;
+        reader = new UnsynchronizedBufferedReader(source, bufferSize);
+        reader.mark(16);
+        assertSame(failure, assertThrows(IOException.class, reader::readLine));
+        assertEquals(4, reader.getPosition());
+        source.tailReady = true;
+        assertEquals('Z', reader.read());
+        assertEquals(6, reader.getPosition());
+        reader.reset();
+        assertEquals(0, reader.getPosition());
+        assertEquals("abc", reader.readLine());
+        assertEquals('Z', reader.read());
+        assertEquals(6, reader.getPosition());
     }
 
     /**
