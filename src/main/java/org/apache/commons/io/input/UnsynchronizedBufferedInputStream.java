@@ -212,12 +212,15 @@ public final class UnsynchronizedBufferedInputStream extends UnsynchronizedFilte
         } else if (markPos > 0) {
             System.arraycopy(localBuf, markPos, localBuf, 0, localBuf.length - markPos);
         }
-        // Set the new position and mark position
         pos -= markPos;
-        count = markPos = 0;
-        final int bytesread = localIn.read(localBuf, pos, localBuf.length - pos);
-        count = bytesread <= 0 ? pos : pos + bytesread;
-        return bytesread;
+        markPos = 0;
+        // Keep the marked bytes available to reset() even if the source read fails.
+        count = pos;
+        final int bytesRead = localIn.read(localBuf, pos, localBuf.length - pos);
+        if (bytesRead > 0) {
+            count += bytesRead;
+        }
+        return bytesRead;
     }
 
     byte[] getBuffer() {

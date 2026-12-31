@@ -24,9 +24,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.InterruptedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -85,6 +87,31 @@ class UnsynchronizedBufferedInputStreamTest {
 
     private Builder builder() {
         return new UnsynchronizedBufferedInputStream.Builder();
+    }
+
+    /**
+     * Creates a buffered stream whose source fails once on its second read.
+     *
+     * @param bufferSize The initial buffer size.
+     * @param failure The exception to throw.
+     * @param data The source bytes.
+     * @return The buffered stream.
+     * @throws IOException Thrown on construction failure.
+     */
+    private UnsynchronizedBufferedInputStream createStreamWithRefillFailure(final int bufferSize, final IOException failure, final byte[] data)
+            throws IOException {
+        final InputStream source = new FilterInputStream(new ByteArrayInputStream(data)) {
+            private int readCalls;
+
+            @Override
+            public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+                if (++readCalls == 2) {
+                    throw failure;
+                }
+                return super.read(buffer, offset, length);
+            }
+        };
+        return builder().setInputStream(source).setBufferSize(bufferSize).get();
     }
 
     /**
@@ -326,6 +353,52 @@ class UnsynchronizedBufferedInputStreamTest {
             for (final byte value : data) {
                 assertEquals(value, input.read());
             }
+        }
+    }
+
+    @Test
+    void testMarkAfterBulkReadFailure() throws IOException {
+        final IOException failure = new IOException("Refill failed");
+        try (UnsynchronizedBufferedInputStream input = createStreamWithRefillFailure(3, failure, new byte[] { 1, 2, 3, 4, 5 })) {
+            assertEquals(1, input.read());
+            input.mark(5);
+            final byte[] bytes = new byte[2];
+            assertEquals(2, input.read(bytes));
+            assertArrayEquals(new byte[] { 2, 3 }, bytes);
+            assertSame(failure, assertThrows(IOException.class, () -> input.read(bytes)));
+            input.reset();
+            assertArrayEquals(new byte[] { 2, 3, 4, 5 }, IOUtils.toByteArray(input));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2 })
+    void testMarkAfterReadFailure(final int bufferSize) throws IOException {
+        final InterruptedIOException failure = new InterruptedIOException("Refill interrupted");
+        try (UnsynchronizedBufferedInputStream input = createStreamWithRefillFailure(bufferSize, failure, new byte[] { 1 })) {
+            input.mark(4);
+            assertEquals(1, input.read());
+            assertSame(failure, assertThrows(InterruptedIOException.class, input::read));
+            assertEquals(0, input.available());
+            assertEquals(0, input.skip(1));
+            input.reset();
+            assertEquals(1, input.read());
+            assertEquals(-1, input.read());
+        }
+    }
+
+    @Test
+    void testMarkAfterSkipFailure() throws IOException {
+        final IOException failure = new IOException("Refill failed");
+        final byte[] data = { 1, 2, 3, 4 };
+        try (UnsynchronizedBufferedInputStream input = createStreamWithRefillFailure(2, failure, data)) {
+            input.mark(4);
+            assertEquals(2, input.skip(2));
+            assertSame(failure, assertThrows(IOException.class, () -> input.skip(1)));
+            assertEquals(1, input.skip(1));
+            assertEquals(4, input.read());
+            input.reset();
+            assertArrayEquals(data, IOUtils.toByteArray(input));
         }
     }
 
