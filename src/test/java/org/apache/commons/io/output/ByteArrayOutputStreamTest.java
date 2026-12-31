@@ -690,6 +690,32 @@ class ByteArrayOutputStreamTest {
 
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("baosFactories")
+    void testWriteToSelf(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
+        try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance(1)) {
+            // Fill both buffers so copying the first one allocates a third.
+            baout.write(1);
+            baout.write(2);
+            baout.write(3);
+            baout.writeTo(baout);
+            assertArrayEquals(new byte[] { 1, 2, 3, 1, 2, 3 }, baout.toByteArray());
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("baosFactories")
+    void testWriteToSelfThroughProxy(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
+        try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance(2);
+                ProxyOutputStream proxy = new ProxyOutputStream(baout)) {
+            // Leave one byte free in the second buffer so the first write spans two buffers.
+            baout.write(new byte[] { 1, 2, 3 });
+            baout.write(new byte[] { 4, 5 });
+            baout.writeTo(proxy);
+            assertArrayEquals(new byte[] { 1, 2, 3, 4, 5, 1, 2, 3, 4, 5 }, baout.toByteArray());
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("baosFactories")
     void testWriteZero(final String baosName, final BAOSFactory<?> baosFactory) throws IOException {
         try (AbstractByteArrayOutputStream<?> baout = baosFactory.newInstance()) {
             baout.write(IOUtils.EMPTY_BYTE_ARRAY, 0, 0);

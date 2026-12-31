@@ -447,7 +447,10 @@ public abstract class AbstractByteArrayOutputStream<T extends AbstractByteArrayO
      */
     protected void writeToImpl(final OutputStream out) throws IOException {
         int remaining = count;
-        for (final byte[] buf : buffers) {
+        // Iterate by index because copying this stream to itself can add buffers and invalidate an enhanced for loop's iterator.
+        final int bufferCount = buffers.size();
+        for (int i = 0; i < bufferCount; i++) {
+            final byte[] buf = buffers.get(i);
             final int c = Math.min(buf.length, remaining);
             out.write(buf, 0, c);
             remaining -= c;
