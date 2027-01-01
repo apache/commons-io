@@ -1301,6 +1301,11 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
      * If the channel type does not match, this method closes channels opened for file, path, and URI origins.
      * It leaves caller-supplied resources open.
      * </p>
+     * <p>
+     * <strong>Open options can take effect before this method checks the channel type.</strong>
+     * Even if the type check fails, {@link StandardOpenOption#TRUNCATE_EXISTING} can truncate a file opened for writing and
+     * {@link StandardOpenOption#DELETE_ON_CLOSE} can cause the file to be deleted.
+     * </p>
      *
      * @param <C>         The channel type.
      * @param channelType The requested channel type, such as {@link ReadableByteChannel}.
