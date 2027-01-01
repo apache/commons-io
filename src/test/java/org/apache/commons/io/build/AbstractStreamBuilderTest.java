@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,6 +32,8 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
@@ -63,6 +66,8 @@ class AbstractStreamBuilderTest {
         }
 
     }
+
+    private static final Charset OTHER_CHARSET = Charset.defaultCharset().equals(StandardCharsets.UTF_8) ? StandardCharsets.ISO_8859_1 : StandardCharsets.UTF_8;
 
     private static Stream<IOConsumer<Builder>> fileBasedConfigurers() throws URISyntaxException {
         final URI uri = Objects.requireNonNull(AbstractStreamBuilderTest.class.getResource(AbstractOriginTest.FILE_RES_RO), AbstractOriginTest.FILE_RES_RO)
@@ -159,6 +164,22 @@ class AbstractStreamBuilderTest {
         final byte[] randomBytes = RandomUtils.insecure().randomBytes(size);
         builder.setByteArray(randomBytes);
         assertArrayEquals(randomBytes, builder.getByteArray());
+    }
+
+    @Test
+    void testSetCharsetDefaultNull() {
+        final Builder builder = builder().setCharset(OTHER_CHARSET).setCharsetDefault(OTHER_CHARSET);
+        assertEquals(OTHER_CHARSET, builder.getCharsetDefault());
+        assertSame(builder, builder.setCharsetDefault(null));
+        assertEquals(Charset.defaultCharset(), builder.getCharsetDefault());
+        assertEquals(OTHER_CHARSET, builder.getCharset());
+    }
+
+    @Test
+    void testSetCharsetNullAfterResettingDefault() {
+        final Builder builder = builder().setCharsetDefault(null);
+        assertEquals(Charset.defaultCharset(), builder.setCharset(OTHER_CHARSET).setCharset((Charset) null).getCharset());
+        assertEquals(Charset.defaultCharset(), builder.setCharset(OTHER_CHARSET).setCharset((String) null).getCharset());
     }
 
     @Test

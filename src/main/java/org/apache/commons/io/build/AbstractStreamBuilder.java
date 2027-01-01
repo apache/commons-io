@@ -397,7 +397,7 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
      * @return {@code this} instance.
      */
     protected B setCharsetDefault(final Charset defaultCharset) {
-        this.charsetDefault = defaultCharset;
+        this.charsetDefault = Charsets.toCharset(defaultCharset);
         return asThis();
     }
 
