@@ -47,7 +47,7 @@ import java.util.stream.Stream;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.build.AbstractOrigin.ByteArrayOrigin;
-import org.apache.commons.io.function.IOConsumer;
+import org.apache.commons.io.function.IOBiConsumer;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.RandomUtils;
 import org.junit.jupiter.api.Test;
@@ -73,43 +73,45 @@ class AbstractStreamBuilderTest {
     }
 
     /**
-     * Runs a test while the builder's origin is open.
+     * Supplies the configured builder and expected bytes while the origin is open.
      */
     @FunctionalInterface
     private interface BuilderFixture {
 
-        void run(Builder builder, IOConsumer<Builder> test) throws IOException;
+        void run(Builder builder, IOBiConsumer<Builder, byte[]> test) throws IOException;
     }
 
     private static final Charset OTHER_CHARSET = Charset.defaultCharset().equals(StandardCharsets.UTF_8) ? StandardCharsets.ISO_8859_1 : StandardCharsets.UTF_8;
 
-    private static Stream<BuilderFixture> fileBasedFixtures() {
+    private static Stream<BuilderFixture> fileBasedFixtures() throws IOException {
         final Path path = Paths.get(AbstractOriginTest.FILE_NAME_RO);
+        final byte[] expected = Files.readAllBytes(path);
         // @formatter:off
         return Stream.of(
-                (b, test) -> test.accept(b.setByteArray(ArrayUtils.EMPTY_BYTE_ARRAY)),
-                (b, test) -> test.accept(b.setFile(AbstractOriginTest.FILE_NAME_RO)),
-                (b, test) -> test.accept(b.setFile(path.toFile())),
-                (b, test) -> test.accept(b.setPath(AbstractOriginTest.FILE_NAME_RO)),
-                (b, test) -> test.accept(b.setPath(path)),
+                (b, test) -> test.accept(b.setByteArray(ArrayUtils.EMPTY_BYTE_ARRAY), ArrayUtils.EMPTY_BYTE_ARRAY),
+                (b, test) -> test.accept(b.setByteArray(expected.clone()), expected),
+                (b, test) -> test.accept(b.setFile(AbstractOriginTest.FILE_NAME_RO), expected),
+                (b, test) -> test.accept(b.setFile(path.toFile()), expected),
+                (b, test) -> test.accept(b.setPath(AbstractOriginTest.FILE_NAME_RO), expected),
+                (b, test) -> test.accept(b.setPath(path), expected),
                 (b, test) -> {
                     try (RandomAccessFile file = new RandomAccessFile(AbstractOriginTest.FILE_NAME_RO, "r")) {
-                        test.accept(b.setRandomAccessFile(file));
+                        test.accept(b.setRandomAccessFile(file), expected);
                     }
                 },
                 // We can convert FileInputStream to ReadableByteChannel, but not the reverse.
                 // Therefore, we don't use Files.newInputStream.
                 (b, test) -> {
                     try (FileInputStream input = new FileInputStream(AbstractOriginTest.FILE_NAME_RO)) {
-                        test.accept(b.setInputStream(input));
+                        test.accept(b.setInputStream(input), expected);
                     }
                 },
                 (b, test) -> {
                     try (SeekableByteChannel channel = Files.newByteChannel(path)) {
-                        test.accept(b.setChannel(channel));
+                        test.accept(b.setChannel(channel), expected);
                     }
                 },
-                (b, test) -> test.accept(b.setURI(path.toUri())));
+                (b, test) -> test.accept(b.setURI(path.toUri()), expected));
         // @formatter:on
     }
 
@@ -139,27 +141,31 @@ class AbstractStreamBuilderTest {
     }
 
     /**
-     * Tests various ways to obtain a byte array.
+     * Tests the byte array returned for each origin.
      *
      * @param fixture Configures the builder and closes any resources it opens.
      */
     @ParameterizedTest
     @MethodSource("fileBasedFixtures")
     void testGetByteArray(final BuilderFixture fixture) throws IOException {
-        fixture.run(builder(), builder -> assertNotNull(builder.getByteArray()));
+        fixture.run(builder(), (builder, expected) -> assertArrayEquals(expected, builder.getByteArray()));
     }
 
     /**
-     * Tests various ways to obtain a {@link SeekableByteChannel}.
+     * Tests the bytes read from a {@link SeekableByteChannel} for each origin.
      *
      * @param fixture Configures the builder and closes any resources it opens.
      */
     @ParameterizedTest
     @MethodSource("fileBasedFixtures")
     void testGetChannel(final BuilderFixture fixture) throws IOException {
-        fixture.run(builder(), builder -> {
+        fixture.run(builder(), (builder, expected) -> {
             try (SeekableByteChannel channel = builder.getChannel(SeekableByteChannel.class)) {
                 assertTrue(channel.isOpen());
+                final ByteBuffer buffer = ByteBuffer.allocate(expected.length);
+                IOUtils.readFully(channel, buffer);
+                assertArrayEquals(expected, buffer.array());
+                assertEquals(IOUtils.EOF, channel.read(ByteBuffer.allocate(1)));
             }
         });
     }
@@ -192,16 +198,16 @@ class AbstractStreamBuilderTest {
     }
 
     /**
-     * Tests various ways to obtain a {@link InputStream}.
+     * Tests the bytes read from an {@link InputStream} for each origin.
      *
      * @param fixture Configures the builder and closes any resources it opens.
      */
     @ParameterizedTest
     @MethodSource("fileBasedFixtures")
     void testGetInputStream(final BuilderFixture fixture) throws IOException {
-        fixture.run(builder(), builder -> {
+        fixture.run(builder(), (builder, expected) -> {
             try (InputStream inputStream = builder.getInputStream()) {
-                assertNotNull(inputStream);
+                assertArrayEquals(expected, IOUtils.toByteArray(inputStream));
             }
         });
     }
