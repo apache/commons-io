@@ -25,7 +25,9 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.Reader;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channel;
@@ -48,6 +50,8 @@ import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+
+import com.sun.net.httpserver.HttpServer;
 
 /**
  * Tests {@link URIOrigin}.
@@ -181,6 +185,30 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
         }
     }
 
+    @Test
+    void testGetInputStreamHttpWithoutTimeouts() throws IOException {
+        final byte[] bytes = getFixtureByteArray();
+        final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream output = exchange.getResponseBody()) {
+                output.write(bytes);
+            }
+        });
+        server.start();
+        try {
+            final URIOrigin origin = new URIOrigin(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/"));
+            try (InputStream input = origin.getInputStream((OpenOption[]) null)) {
+                assertArrayEquals(bytes, IOUtils.toByteArray(input));
+            }
+            try (InputStream input = origin.getInputStream(StandardOpenOption.READ, URIOpenOption.builder().get())) {
+                assertArrayEquals(bytes, IOUtils.toByteArray(input));
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
     @ParameterizedTest
     @MethodSource("httpUris")
     void testGetReaderHttp(final URI uri) throws IOException {
@@ -201,5 +229,11 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
                 Reader reader = newHttpOrigin(uri, input).getReader(null)) {
             assertEquals(text, IOUtils.toString(reader));
         }
+    }
+
+    @Test
+    void testURIOpenOptionToString() {
+        final URIOpenOption option = URIOpenOption.builder().setConnectTimeout(Duration.ofSeconds(1)).setReadTimeout(Duration.ofSeconds(2)).get();
+        assertEquals("URIOpenOption [connectTimeout=PT1S, readTimeout=PT2S]", option.toString());
     }
 }

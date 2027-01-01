@@ -368,6 +368,6 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
 
     @Test
     void testSize() throws IOException {
-        assertEquals(RO_LENGTH, getOriginRo().getByteArray().length);
+        assertEquals(RO_LENGTH, getOriginRo().size());
     }
 }

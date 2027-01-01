@@ -101,4 +101,9 @@ class InputStreamOriginTest extends AbstractOriginTest<InputStream, InputStreamO
         // Cannot convert a InputStream to a Writer.
         assertThrows(UnsupportedOperationException.class, super::testGetWriter);
     }
+
+    @Test
+    void testSizeNonFileInputStream() {
+        assertThrows(UnsupportedOperationException.class, getOriginRw()::size);
+    }
 }

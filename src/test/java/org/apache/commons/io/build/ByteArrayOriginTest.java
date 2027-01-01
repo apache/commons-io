@@ -16,6 +16,7 @@
  */
 package org.apache.commons.io.build;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
@@ -44,6 +45,21 @@ class ByteArrayOriginTest extends AbstractOriginTest<byte[], ByteArrayOrigin> {
     @Override
     protected ByteArrayOrigin newOriginRw() {
         return new ByteArrayOrigin(new byte[] { 1 });
+    }
+
+    @Test
+    void testGetByteArrayAtEnd() throws IOException {
+        final int length = getOriginRo().get().length;
+        assertArrayEquals(new byte[0], getOriginRo().getByteArray(length, 0));
+        assertThrows(IllegalArgumentException.class, () -> getOriginRo().getByteArray(length, 1));
+    }
+
+    @Test
+    void testGetByteArrayInvalidRange() {
+        assertThrows(IllegalArgumentException.class, () -> getOriginRo().getByteArray(-1, 1));
+        assertThrows(IllegalArgumentException.class, () -> getOriginRo().getByteArray(1, -1));
+        assertThrows(IllegalArgumentException.class, () -> getOriginRo().getByteArray(Integer.MAX_VALUE, 1));
+        assertThrows(ArithmeticException.class, () -> getOriginRo().getByteArray(Integer.MAX_VALUE + 1L, 0));
     }
 
     @Override

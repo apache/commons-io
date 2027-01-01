@@ -46,6 +46,19 @@ class RandomAccessFileOriginTest extends AbstractRandomAccessFileOriginTest<Rand
         return new RandomAccessFileOrigin(RandomAccessFileMode.READ_WRITE.create(tempPath.resolve(FILE_NAME_RW)));
     }
 
+    @Test
+    void testGetByteArrayFileTooLarge() throws IOException {
+        try (RandomAccessFile file = new RandomAccessFile(FILE_NAME_RO, "r") {
+            @Override
+            public long length() {
+                return Integer.MAX_VALUE + 1L;
+            }
+        }) {
+            final RandomAccessFileOrigin origin = new RandomAccessFileOrigin(file);
+            assertThrows(IllegalStateException.class, origin::getByteArray);
+        }
+    }
+
     @Override
     @Test
     void testGetFile() {

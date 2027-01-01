@@ -99,4 +99,10 @@ class ReaderOriginTest extends AbstractOriginTest<Reader, ReaderOrigin> {
         // Cannot convert a Reader to a Writer.
         assertThrows(UnsupportedOperationException.class, super::testGetWriter);
     }
+
+    @Override
+    @Test
+    void testSize() {
+        assertThrows(UnsupportedOperationException.class, getOriginRo()::size);
+    }
 }

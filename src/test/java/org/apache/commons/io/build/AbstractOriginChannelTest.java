@@ -154,6 +154,16 @@ class AbstractOriginChannelTest {
     }
 
     @Test
+    void testGetChannelUnsupportedByDefault() {
+        class TestOrigin extends AbstractOrigin<Path, TestOrigin> {
+            TestOrigin() {
+                super(PATH);
+            }
+        }
+        assertThrows(UnsupportedOperationException.class, () -> new TestOrigin().getChannel(Channel.class));
+    }
+
+    @Test
     void testKeepsChannelOpen() throws IOException {
         try (SeekableByteChannel channel = Files.newByteChannel(PATH)) {
             assertChannelRejected(new ChannelOrigin(channel));

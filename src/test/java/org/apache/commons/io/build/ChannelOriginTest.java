@@ -95,6 +95,7 @@ class ChannelOriginTest extends AbstractOriginTest<Channel, ChannelOrigin> {
         assertThrows(UnsupportedOperationException.class, origin::getOutputStream);
         assertThrows(UnsupportedOperationException.class, () -> origin.getWriter(null));
         assertThrows(UnsupportedOperationException.class, () -> origin.getChannel(WritableByteChannel.class));
+        assertThrows(UnsupportedOperationException.class, origin::size);
     }
 
     @Test
@@ -104,5 +105,6 @@ class ChannelOriginTest extends AbstractOriginTest<Channel, ChannelOrigin> {
         assertThrows(UnsupportedOperationException.class, origin::getInputStream);
         assertThrows(UnsupportedOperationException.class, () -> origin.getReader(null));
         assertThrows(UnsupportedOperationException.class, () -> origin.getChannel(ReadableByteChannel.class));
+        assertThrows(UnsupportedOperationException.class, origin::size);
     }
 }
