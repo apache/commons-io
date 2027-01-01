@@ -396,11 +396,6 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
             return getRandomAccessFile(options).getChannel();
         }
 
-        @Override
-        public CharSequence getCharSequence(final Charset charset) throws IOException {
-            return new String(getByteArray(), charset);
-        }
-
         @SuppressWarnings("resource")
         @Override
         public InputStream getInputStream(final OpenOption... options) throws IOException {
