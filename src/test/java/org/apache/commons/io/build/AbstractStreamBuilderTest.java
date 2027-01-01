@@ -18,7 +18,6 @@
 package org.apache.commons.io.build;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -32,9 +31,7 @@ import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.io.Reader;
 import java.io.Writer;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.nio.channels.ReadableByteChannel;
+import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -44,7 +41,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
-import java.util.Objects;
 import java.util.stream.Stream;
 
 import org.apache.commons.io.IOUtils;
@@ -84,9 +80,7 @@ class AbstractStreamBuilderTest {
 
     private static final Charset OTHER_CHARSET = Charset.defaultCharset().equals(StandardCharsets.UTF_8) ? StandardCharsets.ISO_8859_1 : StandardCharsets.UTF_8;
 
-    private static Stream<BuilderFixture> fileBasedFixtures() throws URISyntaxException {
-        final URI uri = Objects.requireNonNull(AbstractStreamBuilderTest.class.getResource(AbstractOriginTest.FILE_RES_RO), AbstractOriginTest.FILE_RES_RO)
-                .toURI();
+    private static Stream<BuilderFixture> fileBasedFixtures() {
         final Path path = Paths.get(AbstractOriginTest.FILE_NAME_RO);
         // @formatter:off
         return Stream.of(
@@ -112,7 +106,7 @@ class AbstractStreamBuilderTest {
                         test.accept(b.setChannel(channel));
                     }
                 },
-                (b, test) -> test.accept(b.setURI(uri)));
+                (b, test) -> test.accept(b.setURI(path.toUri())));
         // @formatter:on
     }
 
@@ -126,21 +120,6 @@ class AbstractStreamBuilderTest {
 
     protected Builder builder() {
         return new Builder();
-    }
-
-    /**
-     * Tests various ways to obtain a {@link SeekableByteChannel}.
-     *
-     * @param fixture Configures the builder and closes any resources it opens.
-     */
-    @ParameterizedTest
-    @MethodSource("fileBasedFixtures")
-    void getGetSeekableByteChannel(final BuilderFixture fixture) throws IOException {
-        fixture.run(builder(), builder -> {
-            try (ReadableByteChannel channel = assertDoesNotThrow(() -> builder.getChannel(SeekableByteChannel.class))) {
-                assertTrue(channel.isOpen());
-            }
-        });
     }
 
     @Test
@@ -165,6 +144,31 @@ class AbstractStreamBuilderTest {
     @MethodSource("fileBasedFixtures")
     void testGetByteArray(final BuilderFixture fixture) throws IOException {
         fixture.run(builder(), builder -> assertNotNull(builder.getByteArray()));
+    }
+
+    /**
+     * Tests various ways to obtain a {@link SeekableByteChannel}.
+     *
+     * @param fixture Configures the builder and closes any resources it opens.
+     */
+    @ParameterizedTest
+    @MethodSource("fileBasedFixtures")
+    void testGetChannel(final BuilderFixture fixture) throws IOException {
+        fixture.run(builder(), builder -> {
+            try (SeekableByteChannel channel = builder.getChannel(SeekableByteChannel.class)) {
+                assertTrue(channel.isOpen());
+            }
+        });
+    }
+
+    @Test
+    void testGetChannelWithOpenOptions(@TempDir final Path tempDir) throws IOException {
+        final Path path = Files.write(tempDir.resolve("output.bin"), new byte[] { 1 });
+        final Builder builder = builder().setPath(path).setOpenOptions(StandardOpenOption.APPEND);
+        try (SeekableByteChannel channel = builder.getChannel(SeekableByteChannel.class)) {
+            channel.write(ByteBuffer.wrap(new byte[] { 2 }));
+        }
+        assertArrayEquals(new byte[] { 1, 2 }, Files.readAllBytes(path));
     }
 
     @Test
@@ -243,6 +247,21 @@ class AbstractStreamBuilderTest {
         assertEquals(4, builder.setBufferSizeDefault(4).getBufferSizeDefault());
         assertEquals(4, builder.setBufferSize(reset).getBufferSize());
         assertEquals(IOUtils.DEFAULT_BUFFER_SIZE, builder.setBufferSizeDefault(reset).getBufferSizeDefault());
+    }
+
+    @Test
+    void testSetBufferSizeDefaultExceedsMax() {
+        final Builder builder = builder().setBufferSizeMax(2).setBufferSizeDefault(2);
+        assertThrows(IllegalArgumentException.class, () -> builder.setBufferSizeDefault(3));
+        assertEquals(2, builder.getBufferSizeDefault());
+    }
+
+    @Test
+    void testSetBufferSizeDefaultWithChecker() {
+        final Builder builder = builder().setBufferSize(1).setBufferSizeChecker(size -> size + 1);
+        assertEquals(4, builder.setBufferSizeDefault(3).getBufferSizeDefault());
+        assertEquals(IOUtils.DEFAULT_BUFFER_SIZE + 1, builder.setBufferSizeDefault(0).getBufferSizeDefault());
+        assertEquals(1, builder.getBufferSize());
     }
 
     @Test
