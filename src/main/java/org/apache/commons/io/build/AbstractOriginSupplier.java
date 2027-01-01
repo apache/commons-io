@@ -43,29 +43,35 @@ import org.apache.commons.io.build.AbstractOrigin.URIOrigin;
 import org.apache.commons.io.build.AbstractOrigin.WriterOrigin;
 
 /**
- * Abstracts <em>building</em> an instance of type {@code T} where {@code T} is unbounded from a wrapped {@linkplain AbstractOrigin origin}.
+ * Provides a configurable {@linkplain AbstractOrigin origin} for building instances of type {@code T}.
+ * <p>
+ * The origin can represent a source or a destination. The public setters in this class replace the current origin.
+ * Passing {@code null} to a public setter throws a {@link NullPointerException} and leaves the current origin unchanged.
+ * </p>
  *
  * @param <T> The type of instances to build.
- * @param <B> The type of builder subclass.
+ * @param <B> The type of the builder subclass.
  * @since 2.12.0
  */
 public abstract class AbstractOriginSupplier<T, B extends AbstractOriginSupplier<T, B>> extends AbstractSupplier<T, B> {
 
     /**
-     * Constructs a new byte array origin for a byte array.
+     * Constructs an origin for a byte array.
      *
      * @param origin The byte array.
      * @return A new byte array origin.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     protected static ByteArrayOrigin newByteArrayOrigin(final byte[] origin) {
         return new ByteArrayOrigin(origin);
     }
 
     /**
-     * Constructs a new channel origin for a channel.
+     * Constructs an origin for a channel.
      *
      * @param origin The channel.
      * @return A new channel origin.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      * @since 2.21.0
      */
     protected static ChannelOrigin newChannelOrigin(final Channel origin) {
@@ -73,10 +79,11 @@ public abstract class AbstractOriginSupplier<T, B extends AbstractOriginSupplier
     }
 
     /**
-     * Constructs a new CharSequence origin for a CharSequence.
+     * Constructs an origin for a character sequence.
      *
-     * @param origin The CharSequence.
-     * @return A new file origin.
+     * @param origin The character sequence.
+     * @return A new character sequence origin.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      * @since 2.13.0
      */
     protected static CharSequenceOrigin newCharSequenceOrigin(final CharSequence origin) {
@@ -84,70 +91,79 @@ public abstract class AbstractOriginSupplier<T, B extends AbstractOriginSupplier
     }
 
     /**
-     * Constructs a new file origin for a file.
+     * Constructs an origin for a file.
      *
      * @param origin The file.
      * @return A new file origin.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     protected static FileOrigin newFileOrigin(final File origin) {
         return new FileOrigin(origin);
     }
 
     /**
-     * Constructs a new file origin for a file path.
+     * Constructs an origin for a {@link File} created from the given pathname.
      *
-     * @param origin The file path.
+     * @param origin The file pathname.
      * @return A new file origin.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     protected static FileOrigin newFileOrigin(final String origin) {
         return new FileOrigin(new File(origin));
     }
 
     /**
-     * Constructs a new input stream origin for a file.
+     * Constructs an origin for an input stream.
      *
      * @param origin The input stream.
      * @return A new input stream origin.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     protected static InputStreamOrigin newInputStreamOrigin(final InputStream origin) {
         return new InputStreamOrigin(origin);
     }
 
     /**
-     * Constructs a new output stream origin for a file.
+     * Constructs an origin for an output stream.
      *
      * @param origin The output stream.
      * @return A new output stream origin.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     protected static OutputStreamOrigin newOutputStreamOrigin(final OutputStream origin) {
         return new OutputStreamOrigin(origin);
     }
 
     /**
-     * Constructs a new path origin for a file.
+     * Constructs an origin for a path.
      *
      * @param origin The path.
      * @return A new path origin.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     protected static PathOrigin newPathOrigin(final Path origin) {
         return new PathOrigin(origin);
     }
 
     /**
-     * Constructs a new path name origin for a path name.
+     * Constructs a path origin from a string using the default file system.
      *
-     * @param origin The path name.
-     * @return A new path name origin.
+     * @param origin The path string.
+     * @return A new path origin.
+     * @throws NullPointerException               if {@code origin} is {@code null}.
+     * @throws java.nio.file.InvalidPathException if the string cannot be converted to a path.
+     * @see Paths#get(String, String...)
      */
     protected static PathOrigin newPathOrigin(final String origin) {
         return new PathOrigin(Paths.get(origin));
     }
 
     /**
-     * Constructs a new RandomAccessFile origin for a RandomAccessFile.
+     * Constructs an origin for an {@link IORandomAccessFile}.
      *
-     * @param origin The reader.
-     * @return A new reader origin.
+     * @param origin The random access file.
+     * @return A new {@link IORandomAccessFileOrigin}.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      * @since 2.18.0
      */
     protected static IORandomAccessFileOrigin newRandomAccessFileOrigin(final IORandomAccessFile origin) {
@@ -155,10 +171,11 @@ public abstract class AbstractOriginSupplier<T, B extends AbstractOriginSupplier
     }
 
     /**
-     * Constructs a new RandomAccessFile origin for a RandomAccessFile.
+     * Constructs an origin for a {@link RandomAccessFile}.
      *
-     * @param origin The reader.
-     * @return A new reader origin.
+     * @param origin The random access file.
+     * @return A new {@link RandomAccessFileOrigin}.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      * @since 2.18.0
      */
     protected static RandomAccessFileOrigin newRandomAccessFileOrigin(final RandomAccessFile origin) {
@@ -166,30 +183,33 @@ public abstract class AbstractOriginSupplier<T, B extends AbstractOriginSupplier
     }
 
     /**
-     * Constructs a new reader origin for a reader.
+     * Constructs an origin for a reader.
      *
      * @param origin The reader.
      * @return A new reader origin.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     protected static ReaderOrigin newReaderOrigin(final Reader origin) {
         return new ReaderOrigin(origin);
     }
 
     /**
-     * Constructs a new reader origin for a URI.
+     * Constructs an origin for a URI.
      *
      * @param origin The URI.
      * @return A new URI origin.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     protected static URIOrigin newURIOrigin(final URI origin) {
         return new URIOrigin(origin);
     }
 
     /**
-     * Constructs a new writer origin for a file.
+     * Constructs an origin for a writer.
      *
      * @param origin The writer.
-     * @return A new writer.
+     * @return A new writer origin.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     protected static WriterOrigin newWriterOrigin(final Writer origin) {
         return new WriterOrigin(origin);
@@ -201,17 +221,18 @@ public abstract class AbstractOriginSupplier<T, B extends AbstractOriginSupplier
     private AbstractOrigin<?, ?> origin;
 
     /**
-     * Constructs a new instance for subclasses.
+     * Constructs a new supplier with no origin.
      */
     public AbstractOriginSupplier() {
         // empty
     }
 
     /**
-     * Checks whether the origin is null.
+     * Checks that an origin is set and returns it.
      *
-     * @return The origin.
-     * @throws IllegalStateException if the {@code origin} is {@code null}.
+     * @return The current origin.
+     * @throws IllegalStateException if no origin is set.
+     * @see #getOrigin()
      */
     protected AbstractOrigin<?, ?> checkOrigin() {
         if (origin == null) {
@@ -221,38 +242,43 @@ public abstract class AbstractOriginSupplier<T, B extends AbstractOriginSupplier
     }
 
     /**
-     * Gets the origin.
+     * Gets the current origin.
      *
-     * @return The origin.
+     * @return The current origin, or {@code null} if no origin is set.
+     * @see #checkOrigin()
+     * @see #hasOrigin()
      */
     protected AbstractOrigin<?, ?> getOrigin() {
         return origin;
     }
 
     /**
-     * Tests whether the origin is null.
+     * Tests whether an origin is set.
      *
-     * @return whether the origin is null.
+     * @return {@code true} if an origin is set, {@code false} otherwise.
+     * @see #getOrigin()
      */
     protected boolean hasOrigin() {
         return origin != null;
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from a byte array.
      *
-     * @param origin The new origin.
+     * @param origin The byte array.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     public B setByteArray(final byte[] origin) {
         return setOrigin(newByteArrayOrigin(origin));
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from a channel.
      *
-     * @param origin The new origin.
+     * @param origin The channel.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      * @since 2.21.0
      */
     public B setChannel(final Channel origin) {
@@ -260,10 +286,11 @@ public abstract class AbstractOriginSupplier<T, B extends AbstractOriginSupplier
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from a character sequence.
      *
-     * @param origin The new origin.
+     * @param origin The character sequence.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      * @since 2.13.0
      */
     public B setCharSequence(final CharSequence origin) {
@@ -271,40 +298,44 @@ public abstract class AbstractOriginSupplier<T, B extends AbstractOriginSupplier
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from a file.
      *
-     * @param origin The new origin.
+     * @param origin The file.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     public B setFile(final File origin) {
         return setOrigin(newFileOrigin(origin));
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from a {@link File} created from the given pathname.
      *
-     * @param origin The new origin.
+     * @param origin The file pathname.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     public B setFile(final String origin) {
         return setOrigin(newFileOrigin(origin));
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from an input stream.
      *
-     * @param origin The new origin.
+     * @param origin The input stream.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     public B setInputStream(final InputStream origin) {
         return setOrigin(newInputStreamOrigin(origin));
     }
 
     /**
-     * Sets a new origin.
+     * Sets or clears the current origin.
      *
-     * @param origin The new origin.
+     * @param origin The new origin, or {@code null} to clear the current origin.
      * @return {@code this} instance.
+     * @see #getOrigin()
      */
     protected B setOrigin(final AbstractOrigin<?, ?> origin) {
         this.origin = origin;
@@ -312,40 +343,49 @@ public abstract class AbstractOriginSupplier<T, B extends AbstractOriginSupplier
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from an output stream.
      *
-     * @param origin The new origin.
+     * @param origin The output stream.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     public B setOutputStream(final OutputStream origin) {
         return setOrigin(newOutputStreamOrigin(origin));
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from a path.
      *
-     * @param origin The new origin.
+     * @param origin The path.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     public B setPath(final Path origin) {
         return setOrigin(newPathOrigin(origin));
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from a path string using the default file system.
      *
-     * @param origin The new origin.
+     * @param origin The path string.
      * @return {@code this} instance.
+     * @throws NullPointerException               if {@code origin} is {@code null}.
+     * @throws java.nio.file.InvalidPathException if the string cannot be converted to a path.
+     * @see Paths#get(String, String...)
      */
     public B setPath(final String origin) {
         return setOrigin(newPathOrigin(origin));
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from an {@link IORandomAccessFile}.
+     * <p>
+     * The resulting {@link IORandomAccessFileOrigin} provides access to the underlying {@link File} and {@link Path}.
+     * </p>
      *
-     * @param origin The new origin.
+     * @param origin The random access file.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      * @since 2.18.0
      */
     public B setRandomAccessFile(final IORandomAccessFile origin) {
@@ -353,10 +393,15 @@ public abstract class AbstractOriginSupplier<T, B extends AbstractOriginSupplier
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from a {@link RandomAccessFile}.
+     * <p>
+     * The resulting {@link RandomAccessFileOrigin} cannot provide a {@link File} or {@link Path}. Use {@link #setRandomAccessFile(IORandomAccessFile)}
+     * if you need access to either.
+     * </p>
      *
-     * @param origin The new origin.
+     * @param origin The random access file.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      * @since 2.18.0
      */
     public B setRandomAccessFile(final RandomAccessFile origin) {
@@ -364,30 +409,33 @@ public abstract class AbstractOriginSupplier<T, B extends AbstractOriginSupplier
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from a reader.
      *
-     * @param origin The new origin.
+     * @param origin The reader.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     public B setReader(final Reader origin) {
         return setOrigin(newReaderOrigin(origin));
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from a URI.
      *
-     * @param origin The new origin.
+     * @param origin The URI.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     public B setURI(final URI origin) {
         return setOrigin(newURIOrigin(origin));
     }
 
     /**
-     * Sets a new origin.
+     * Sets the origin from a writer.
      *
-     * @param origin The new origin.
+     * @param origin The writer.
      * @return {@code this} instance.
+     * @throws NullPointerException if {@code origin} is {@code null}.
      */
     public B setWriter(final Writer origin) {
         return setOrigin(newWriterOrigin(origin));
