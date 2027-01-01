@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -1932,6 +1933,45 @@ class IOUtilsTest {
         assertArrayEquals(expected, actual);
         actual = IOUtils.toByteArray(new InputStreamReader(new ByteArrayInputStream(expected)), charsetName);
         assertArrayEquals(expected, actual);
+    }
+
+    /**
+     * Tests that {@link IOUtils#toByteArray(Reader, Charset)} includes the final ISO-2022-JP escape sequence.
+     * <p>
+     * Closing the internal {@link java.io.OutputStreamWriter} lets the encoder switch back to ASCII after the last Japanese character.
+     * Flushing the writer alone omitted the three-byte escape sequence.
+     * </p>
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void testToByteArray_Reader_StatefulCharset() throws IOException {
+        final String charsetName = "ISO-2022-JP";
+        assumeTrue(Charset.isSupported(charsetName));
+        final Charset charset = Charset.forName(charsetName);
+        final String text = "\u65e5\u672c";
+        try (Reader reader = new StringReader(text)) {
+            assertArrayEquals(text.getBytes(charset), IOUtils.toByteArray(reader, charset));
+        }
+    }
+
+    /**
+     * Tests that {@link IOUtils#toByteArray(Reader, Charset)} preserves the replacement bytes for a trailing unpaired high surrogate.
+     * <p>
+     * The writer buffers a high surrogate in case a low surrogate follows. Closing the writer signals the end of input and triggers replacement.
+     * Resetting the reader verifies that the conversion leaves it open.
+     * </p>
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void testToByteArray_Reader_TrailingHighSurrogate() throws IOException {
+        final String text = "A\uD800";
+        try (Reader reader = new StringReader(text)) {
+            assertArrayEquals(text.getBytes(StandardCharsets.UTF_8), IOUtils.toByteArray(reader, StandardCharsets.UTF_8));
+            reader.reset();
+            assertArrayEquals(text.getBytes(Charset.defaultCharset()), IOUtils.toByteArray(reader, (Charset) null));
+        }
     }
 
     @Test

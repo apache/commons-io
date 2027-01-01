@@ -2998,10 +2998,12 @@ public class IOUtils {
      * @since 2.3
      */
     public static byte[] toByteArray(final Reader reader, final Charset charset) throws IOException {
-        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            copy(reader, output, charset);
-            return output.toByteArray();
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        // Close the writer before collecting the bytes so the encoder can finish.
+        try (Writer writer = new OutputStreamWriter(output, Charsets.toCharset(charset))) {
+            copy(reader, writer);
         }
+        return output.toByteArray();
     }
 
     /**

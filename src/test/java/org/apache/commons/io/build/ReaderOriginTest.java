@@ -16,12 +16,15 @@
  */
 package org.apache.commons.io.build;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.IOException;
 import java.io.Reader;
+import java.io.StringReader;
+import java.nio.charset.Charset;
 import java.nio.file.OpenOption;
 import java.nio.file.StandardOpenOption;
 
@@ -48,6 +51,23 @@ class ReaderOriginTest extends AbstractOriginTest<Reader, ReaderOrigin> {
     @Override
     protected ReaderOrigin newOriginRw() {
         return new ReaderOrigin(new CharSequenceReader("World"));
+    }
+
+    /**
+     * Tests that {@link ReaderOrigin#getByteArray()} preserves the default charset's replacement bytes for a trailing unpaired high surrogate.
+     * <p>
+     * The origin delegates to {@link org.apache.commons.io.IOUtils#toByteArray(Reader, Charset)}, which closes its internal writer before collecting the bytes.
+     * Previously, flushing the writer alone silently dropped the final high surrogate.
+     * </p>
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void testGetByteArrayTrailingHighSurrogate() throws IOException {
+        final String text = "A\uD800";
+        try (Reader reader = new StringReader(text)) {
+            assertArrayEquals(text.getBytes(Charset.defaultCharset()), new ReaderOrigin(reader).getByteArray());
+        }
     }
 
     @Override
