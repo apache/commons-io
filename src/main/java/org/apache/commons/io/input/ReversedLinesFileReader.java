@@ -364,7 +364,7 @@ public class ReversedLinesFileReader implements Closeable, IOIterable<String> {
 
                     currentLastBytePos = i - newLineMatchByteCount;
 
-                    if (isLastFilePart && currentLastBytePos == -1 && i == 0) {
+                    if (isLastFilePart && currentLastBytePos == -1) {
                         leftOver = new ArrayDeque<>();
                         leftOverLength = 0;
                     }
