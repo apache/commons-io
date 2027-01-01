@@ -36,14 +36,17 @@ import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.io.build.AbstractOrigin.ByteArrayOrigin;
 import org.apache.commons.io.function.IOConsumer;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.RandomUtils;
@@ -201,6 +204,23 @@ class AbstractStreamBuilderTest {
                 assertNotNull(inputStream);
             }
         });
+    }
+
+    @Test
+    void testGetInputStreamWithOpenOptions() throws IOException {
+        final OpenOption[] expected = { StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS };
+        final AtomicReference<OpenOption[]> received = new AtomicReference<>();
+        final ByteArrayOrigin origin = new ByteArrayOrigin(new byte[] { 42 }) {
+            @Override
+            public InputStream getInputStream(final OpenOption... options) throws IOException {
+                received.set(options);
+                return super.getInputStream(options);
+            }
+        };
+        try (InputStream input = builder().setOrigin(origin).setOpenOptions(expected).getInputStream()) {
+            assertArrayEquals(expected, received.get());
+            assertEquals(42, input.read());
+        }
     }
 
     @Test
