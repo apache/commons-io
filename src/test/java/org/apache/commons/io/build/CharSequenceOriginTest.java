@@ -41,13 +41,9 @@ import org.junit.jupiter.params.provider.EnumSource;
  */
 class CharSequenceOriginTest extends AbstractOriginTest<CharSequence, CharSequenceOrigin> {
 
-    private String getFixtureStringFromFile() throws IOException {
-        return IOUtils.resourceToString(FILE_RES_RO, StandardCharsets.UTF_8);
-    }
-
     @Override
     protected CharSequenceOrigin newOriginRo() throws IOException {
-        return new CharSequenceOrigin(getFixtureStringFromFile());
+        return new CharSequenceOrigin(getFixtureString());
     }
 
     @Override
@@ -96,7 +92,7 @@ class CharSequenceOriginTest extends AbstractOriginTest<CharSequence, CharSequen
         // The CharSequenceOrigin ignores the given Charset.
         try (Reader reader = getOriginRo().getReader(StandardCharsets.UTF_16LE)) {
             assertNotNull(reader);
-            assertEquals(getFixtureStringFromFile(), IOUtils.toString(reader));
+            assertEquals(getFixtureString(), IOUtils.toString(reader));
         }
     }
 
@@ -105,7 +101,7 @@ class CharSequenceOriginTest extends AbstractOriginTest<CharSequence, CharSequen
         // The CharSequenceOrigin ignores the given Charset.
         try (Reader reader = getOriginRo().getReader(null)) {
             assertNotNull(reader);
-            assertEquals(getFixtureStringFromFile(), IOUtils.toString(reader));
+            assertEquals(getFixtureString(), IOUtils.toString(reader));
         }
     }
 
