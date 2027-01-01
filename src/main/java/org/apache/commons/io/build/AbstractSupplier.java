@@ -25,7 +25,7 @@ import org.apache.commons.io.function.IOSupplier;
  * Extend this class to implement the builder pattern.
  * </p>
  * <p>
- * For example, here is a builder, a domain class, and a test.
+ * In this example, {@code Builder} and {@code Foo} are static nested classes in the same JUnit test class.
  * </p>
  * <p>
  * The builder:
@@ -71,7 +71,7 @@ import org.apache.commons.io.function.IOSupplier;
     &#47;**
      &#42; Domain class.
      &#42;&#47;
-    public class Foo {
+    public static class Foo {
 
         public static Builder builder() {
             return new Builder();

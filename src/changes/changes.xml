@@ -186,6 +186,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">AbstractStreamBuilder.setCharsetDefault(null) now restores the JVM's default charset.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">[javadoc] Correct return values and cross-references in AbstractStreamBuilder and clarify buffer size checks, charset defaults, and open options.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">[javadoc] Correct the return value description of AbstractOriginSupplier.hasOrigin() and clarify origin types and null handling in the factory methods and setters.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[javadoc] Make Foo a static nested class so the AbstractSupplier builder example compiles on Java 8.</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add IOConsumer.accept(IOConsumer, T) (#846).</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add UnsynchronizedBufferedReader.unwrap() (#850).</action>
