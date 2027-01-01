@@ -24,6 +24,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.StringWriter;
 import java.io.Writer;
+import java.nio.ByteBuffer;
+import java.nio.channels.WritableByteChannel;
 import java.nio.charset.Charset;
 import java.nio.file.OpenOption;
 import java.nio.file.StandardOpenOption;
@@ -138,6 +140,16 @@ class WriterStreamOriginTest extends AbstractOriginTest<Writer, WriterOrigin> {
     @Test
     void testGetReader() {
         assertThrows(UnsupportedOperationException.class, super::testGetReader);
+    }
+
+    @Test
+    void testGetWritableByteChannelDecodesToWriter() throws IOException {
+        final Charset charset = Charset.defaultCharset();
+        final byte[] bytes = "caf\u00e9".getBytes(charset);
+        try (WritableByteChannel channel = getOriginRw().getChannel(WritableByteChannel.class)) {
+            assertEquals(bytes.length, channel.write(ByteBuffer.wrap(bytes)));
+        }
+        assertEquals(new String(bytes, charset), getOriginRw().get().toString());
     }
 
     @Override

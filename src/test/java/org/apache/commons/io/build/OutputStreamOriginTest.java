@@ -17,12 +17,15 @@
 package org.apache.commons.io.build;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.Writer;
+import java.nio.ByteBuffer;
+import java.nio.channels.WritableByteChannel;
 import java.nio.charset.Charset;
 import java.nio.file.OpenOption;
 import java.nio.file.StandardOpenOption;
@@ -136,6 +139,16 @@ class OutputStreamOriginTest extends AbstractOriginTest<OutputStream, OutputStre
     @Test
     void testGetReader() {
         assertThrows(UnsupportedOperationException.class, super::testGetReader);
+    }
+
+    @Test
+    void testGetWritableByteChannelWritesToOutputStream() throws IOException {
+        final byte[] bytes = { 1, 0, -1, 2 };
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (WritableByteChannel channel = new OutputStreamOrigin(output).getChannel(WritableByteChannel.class)) {
+            assertEquals(bytes.length, channel.write(ByteBuffer.wrap(bytes)));
+        }
+        assertArrayEquals(bytes, output.toByteArray());
     }
 
     @ParameterizedTest
