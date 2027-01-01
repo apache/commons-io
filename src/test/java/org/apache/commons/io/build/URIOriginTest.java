@@ -16,23 +16,34 @@
  */
 package org.apache.commons.io.build;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.Reader;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channel;
 import java.nio.channels.ReadableByteChannel;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.function.Supplier;
 
+import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.build.AbstractOrigin.URIOrigin;
 import org.apache.commons.io.build.AbstractOrigin.URIOrigin.URIOpenOption;
+import org.apache.commons.io.input.BrokenInputStream;
 import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -58,6 +69,19 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
         return new String[] { "http://1.1.1.1", // IP
                 "http://google.com", // HTTP
                 "https://apache.org" // HTTPS
+        };
+    }
+
+    static URI[] httpUris() {
+        return new URI[] { URI.create("http://example.invalid/"), URI.create("https://example.invalid/"), URI.create("HtTpS://example.invalid/") };
+    }
+
+    private static URIOrigin newHttpOrigin(final URI uri, final InputStream input) {
+        return new URIOrigin(uri) {
+            @Override
+            public InputStream getInputStream(final OpenOption... options) {
+                return input;
+            }
         };
     }
 
@@ -89,11 +113,46 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
         Files.write(rwPath, ArrayUtils.EMPTY_BYTE_ARRAY, StandardOpenOption.CREATE);
     }
 
+    @ParameterizedTest
+    @MethodSource("httpUris")
+    void testGetByteArrayHttp(final URI uri) throws IOException {
+        final byte[] bytes = { 0, 1, -1, 2 };
+        try (InputStream input = new BufferedInputStream(new ByteArrayInputStream(bytes))) {
+            assertArrayEquals(bytes, newHttpOrigin(uri, input).getByteArray());
+            assertThrows(IOException.class, input::read);
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("httpUris")
+    void testGetByteArrayHttpRange(final URI uri) throws IOException {
+        try (InputStream input = new ByteArrayInputStream(new byte[] { 0, 1, -1, 2 })) {
+            assertArrayEquals(new byte[] { 1, -1 }, newHttpOrigin(uri, input).getByteArray(1, 2));
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("httpUris")
+    void testGetByteArrayHttpReadFailure(final URI uri) {
+        final URIOrigin origin = newHttpOrigin(uri, new BrokenInputStream());
+        final IOException exception = assertThrows(IOException.class, origin::getByteArray);
+        assertEquals(1, exception.getSuppressed().length);
+    }
+
     @Test
     void testGetChannelFileURI() throws Exception {
         final AbstractOrigin.URIOrigin origin = getOriginRo().asThis();
         try (Channel in = origin.getChannel()) {
             checkRead(in, origin::toString);
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("httpUris")
+    void testGetCharSequenceHttp(final URI uri) throws IOException {
+        final String text = "caf\u00e9";
+        try (InputStream input = new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_16LE))) {
+            assertEquals(text, newHttpOrigin(uri, input).getCharSequence(StandardCharsets.UTF_16LE));
         }
     }
 
@@ -119,6 +178,28 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
         final AbstractOrigin.URIOrigin origin = getOriginRo().asThis();
         try (InputStream in = origin.getInputStream()) {
             checkRead(in);
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("httpUris")
+    void testGetReaderHttp(final URI uri) throws IOException {
+        final String text = "caf\u00e9";
+        try (InputStream input = new BufferedInputStream(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_16LE)))) {
+            try (Reader reader = newHttpOrigin(uri, input).getReader(StandardCharsets.UTF_16LE)) {
+                assertEquals(text, IOUtils.toString(reader));
+            }
+            assertThrows(IOException.class, input::read);
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("httpUris")
+    void testGetReaderHttpDefaultCharset(final URI uri) throws IOException {
+        final String text = "content";
+        try (InputStream input = new ByteArrayInputStream(text.getBytes(Charset.defaultCharset()));
+                Reader reader = newHttpOrigin(uri, input).getReader(null)) {
+            assertEquals(text, IOUtils.toString(reader));
         }
     }
 }

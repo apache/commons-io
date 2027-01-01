@@ -17,6 +17,7 @@
 
 package org.apache.commons.io.build;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.Closeable;
 import java.io.File;
@@ -39,6 +40,7 @@ import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.channels.WritableByteChannel;
 import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
 import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
@@ -1032,6 +1034,17 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         private static final String SCHEME_HTTP = "http";
 
         /**
+         * Tests whether the URI uses HTTP or HTTPS.
+         *
+         * @param uri The URI to test.
+         * @return {@code true} for HTTP and HTTPS URIs.
+         */
+        private static boolean isHttp(final URI uri) {
+            final String scheme = uri.getScheme();
+            return SCHEME_HTTP.equalsIgnoreCase(scheme) || SCHEME_HTTPS.equalsIgnoreCase(scheme);
+        }
+
+        /**
          * Constructs a new instance for the given origin.
          *
          * @param origin The origin, not null.
@@ -1039,6 +1052,16 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
          */
         public URIOrigin(final URI origin) {
             super(origin);
+        }
+
+        @Override
+        public byte[] getByteArray() throws IOException {
+            if (!isHttp(get())) {
+                return super.getByteArray();
+            }
+            try (InputStream input = getInputStream()) {
+                return IOUtils.toByteArray(input);
+            }
         }
 
         /**
@@ -1049,8 +1072,7 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         @Override
         protected Channel getChannel(final OpenOption... options) throws IOException {
             final URI uri = get();
-            final String scheme = uri.getScheme();
-            if (SCHEME_HTTP.equalsIgnoreCase(scheme) || SCHEME_HTTPS.equalsIgnoreCase(scheme)) {
+            if (isHttp(uri)) {
                 return Channels.newChannel(getInputStream(uri, options));
             }
             return Files.newByteChannel(getPath(), options);
@@ -1074,8 +1096,7 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         @Override
         public InputStream getInputStream(final OpenOption... options) throws IOException {
             final URI uri = get();
-            final String scheme = uri.getScheme();
-            if (SCHEME_HTTP.equalsIgnoreCase(scheme) || SCHEME_HTTPS.equalsIgnoreCase(scheme)) {
+            if (isHttp(uri)) {
                 return getInputStream(uri, options);
             }
             return Files.newInputStream(getPath(), options);
@@ -1102,6 +1123,15 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         @Override
         public Path getPath() {
             return Paths.get(get());
+        }
+
+        @Override
+        public Reader getReader(final Charset charset) throws IOException {
+            if (!isHttp(get())) {
+                return super.getReader(charset);
+            }
+            final CharsetDecoder decoder = Charsets.toCharset(charset).newDecoder();
+            return new BufferedReader(new InputStreamReader(getInputStream(), decoder));
         }
 
         private int toMillis(final Duration duration) {
