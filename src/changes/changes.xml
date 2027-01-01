@@ -190,6 +190,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Fix a channel resource leak in AbstractOrigin.getChannel() when a file, path, or URI origin cannot provide the requested channel type.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Make channels from ByteArrayOrigin and CharSequenceOrigin read-only and reject the APPEND option.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Fix AbstractOrigin.URIOrigin.getByteArray(), getCharSequence(), and getReader() for HTTP and HTTPS URIs.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">[javadoc] Correct the supported conversions, return values, and exceptions in AbstractOrigin and clarify channel access and resource ownership.</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add IOConsumer.accept(IOConsumer, T) (#846).</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add UnsynchronizedBufferedReader.unwrap() (#850).</action>

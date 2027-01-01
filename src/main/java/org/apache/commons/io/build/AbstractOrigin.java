@@ -65,35 +65,18 @@ import org.apache.commons.io.output.RandomAccessFileOutputStream;
 import org.apache.commons.io.output.WriterOutputStream;
 
 /**
- * Abstracts and wraps an <em>origin</em> for builders, where an origin is a {@code byte[]}, {@link Channel}, {@link CharSequence}, {@link File},
- * {@link InputStream}, {@link IORandomAccessFile}, {@link OutputStream}, {@link Path}, {@link RandomAccessFile}, {@link Reader}, {@link URI},
- * or {@link Writer}.
+ * Wraps a source or destination of bytes or characters for use by builders.
  * <p>
- * An origin represents where bytes/characters come from or go to. Concrete subclasses
- * expose only the operations that make sense for the underlying source or sink; invoking an unsupported operation
- * results in {@link UnsupportedOperationException} (see, for example, {@link #getFile()} and {@link #getPath()}).
+ * {@link #get()} returns the original object. Other methods provide the views and conversions supported by that object.
+ * For example, a {@link ReaderOrigin} can provide an input stream, but calling {@link #getFile()} throws {@link UnsupportedOperationException}.
  * </p>
  * <p>
- * An instance doesn't own its origin, it holds on to it to allow conversions. There are two use cases related to resource management for a Builder:
- * </p>
- * <ul>
- * <li>
- * A client allocates a {@linkplain Closeable} (or {@linkplain AutoCloseable}) resource, creates a Builder, and gives the Builder that resource by calling a
- * setter method. No matter what happens next, the client is responsible for releasing the resource ({@code Closeable.close()}). In this case, the origin
- * wraps but doesn't own the closeable resource. There is no transfer of ownership.
- * </li>
- * <li>
- * A client creates a Builder and gives it a non-Closeable object, like a File or a Path. The client then calls the Builder's factory method
- * (like {@linkplain #get()}), and that call returns a Closeable or a resource that requires releasing in some other way. No matter what happens next, the
- * client is responsible for releasing that resource. In this case, the origin doesn't wrap a closeable resource.
- * </li>
- * </ul>
- * <p>
- * In both cases, the client causes the allocation and is responsible for releasing the resource.
+ * The caller remains responsible for closing any {@link Closeable} resource supplied to a builder, even if construction fails.
+ * The caller must also close any resources opened by a conversion. Closing a returned stream, reader, writer, or channel may close the underlying resource.
  * </p>
  * <p>
- * The table below summarizes which views and conversions are supported for each origin type.
- * Column headers show the target view; cells indicate whether that view is available from the origin in that row.
+ * Each row shows the conversions available for one origin type. Access also depends on the file system provider, the open options, and the access mode of
+ * any open resource. For a channel that implements both {@link ReadableByteChannel} and {@link WritableByteChannel}, both rows apply.
  * </p>
  *
  * <table>
@@ -133,7 +116,7 @@ import org.apache.commons.io.output.WriterOutputStream;
  *     </tr>
  *     <tr>
  *       <td>{@link CharSequence} (CS)</td>
- *       <td>✔</td>
+ *       <td>✔<sup>1</sup></td>
  *       <td>✔</td>
  *       <td>✖</td>
  *       <td>✖</td>
@@ -174,7 +157,7 @@ import org.apache.commons.io.output.WriterOutputStream;
  *       <td>✔</td>
  *       <td>✔</td>
  *       <td>✔</td>
- *       <td>FC</td>
+ *       <td>SBC</td>
  *     </tr>
  *     <tr>
  *       <td>{@link IORandomAccessFile}</td>
@@ -223,7 +206,7 @@ import org.apache.commons.io.output.WriterOutputStream;
  *     </tr>
  *     <tr>
  *       <td>{@link Reader}</td>
- *       <td>✔</td>
+ *       <td>✔<sup>1</sup></td>
  *       <td>✔</td>
  *       <td>✖</td>
  *       <td>✖</td>
@@ -297,7 +280,7 @@ import org.apache.commons.io.output.WriterOutputStream;
  *       <td>WBC</td>
  *     </tr>
  *     <tr>
- *       <td>{@link URI} (FileSystem)</td>
+ *       <td>{@link URI} (file system)</td>
  *       <td>✔</td>
  *       <td>✔</td>
  *       <td>✔</td>
@@ -309,10 +292,10 @@ import org.apache.commons.io.output.WriterOutputStream;
  *       <td>✔</td>
  *       <td>✔</td>
  *       <td>✔</td>
- *       <td>FC</td>
+ *       <td>SBC</td>
  *     </tr>
  *     <tr>
- *       <td>{@link URI} (http/https)</td>
+ *       <td>{@link URI} (HTTP/HTTPS)</td>
  *       <td>✔</td>
  *       <td>✔</td>
  *       <td>✖</td>
@@ -332,43 +315,43 @@ import org.apache.commons.io.output.WriterOutputStream;
  * <p><strong>Legend</strong></p>
  * <ul>
  *   <li>✔ = Supported</li>
- *   <li>✖ = Not supported (throws {@link UnsupportedOperationException})</li>
- *   <li><sup>1</sup> = Characters are converted to bytes using the default {@link Charset}.</li>
- *   <li><sup>2</sup> Minimum channel type provided by the origin:
+ *   <li>✖ = Unsupported</li>
+ *   <li><sup>1</sup> Conversions between bytes and characters use the {@linkplain Charset#defaultCharset() default charset}.</li>
+ *   <li><sup>2</sup> Minimum channel type provided by the origin
  *     <ul>
  *         <li>RBC = {@linkplain ReadableByteChannel}</li>
  *         <li>WBC = {@linkplain WritableByteChannel}</li>
  *         <li>SBC = {@linkplain SeekableByteChannel}</li>
  *         <li>FC = {@linkplain FileChannel}</li>
  *     </ul>
- *     The exact channel type may be a subtype of the minimum shown.
+ *     For paths and file system URIs, the default provider returns a {@link FileChannel}.
+ *     The RBC and WBC columns indicate whether the channel supports reading and writing, respectively.
+ *     For example, the seekable channels returned for byte arrays and character sequences are read-only.
  *   </li>
  * </ul>
  *
- * @param <T> The type produced by the builder.
- * @param <B> The concrete builder subclass type.
+ * @param <T> The type of the wrapped object.
+ * @param <B> The concrete origin subclass.
  * @since 2.12.0
  */
 public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends AbstractSupplier<T, B> {
 
     /**
-     * A {@link RandomAccessFile} origin.
+     * Base class for origins that wrap an open {@link RandomAccessFile}.
      * <p>
-     * This origin cannot support File and Path since you cannot query a RandomAccessFile for those attributes; Use {@link IORandomAccessFileOrigin}
-     * instead.
+     * The file and its channel share a file position. Reading a byte array seeks to the start of the file or the requested position and advances the
+     * file pointer by the number of bytes read.
      * </p>
      *
-     * @param <T> The type of instances to build.
-     * @param <B> The type of builder subclass.
+     * @param <T> The type of the wrapped random access file.
+     * @param <B> The concrete origin subclass.
+     * @since 2.18.0
      */
     public abstract static class AbstractRandomAccessFileOrigin<T extends RandomAccessFile, B extends AbstractRandomAccessFileOrigin<T, B>>
             extends AbstractOrigin<T, B> {
 
         /**
-         * A {@link RandomAccessFile} origin.
-         * <p>
-         * Starting from this origin, you can everything except a Path and a File.
-         * </p>
+         * Constructs an origin for the given random access file.
          *
          * @param origin The origin, not null.
          * @throws NullPointerException if {@code origin} is {@code null}.
@@ -377,6 +360,11 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
             super(origin);
         }
 
+        /**
+         * Gets the contents of the entire file as a byte array.
+         *
+         * @throws IllegalStateException if the file length exceeds {@link Integer#MAX_VALUE} bytes.
+         */
         @Override
         public byte[] getByteArray() throws IOException {
             final long longLen = origin.length();
@@ -407,6 +395,12 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
             return RandomAccessFileOutputStream.builder().setRandomAccessFile(origin).get();
         }
 
+        /**
+         * Gets the wrapped random access file.
+         *
+         * @param openOption Ignored because the file is already open.
+         * @return The wrapped random access file.
+         */
         @Override
         public T getRandomAccessFile(final OpenOption... openOption) {
             // No conversion
@@ -431,6 +425,9 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
     /**
      * A {@code byte[]} origin.
+     * <p>
+     * Channels are read-only.
+     * </p>
      */
     public static class ByteArrayOrigin extends AbstractOrigin<byte[], ByteArrayOrigin> {
 
@@ -445,11 +442,9 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
+         * Gets the original byte array without copying it.
          *
-         * <p>
-         * No conversion should occur when calling this method.
-         * </p>
+         * @return The original byte array.
          */
         @Override
         public byte[] getByteArray() {
@@ -457,16 +452,20 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
             return get();
         }
 
+        /**
+         * Gets a read-only seekable byte channel over the byte array.
+         *
+         * @throws UnsupportedOperationException if {@link StandardOpenOption#WRITE} or {@link StandardOpenOption#APPEND} is requested.
+         */
         @Override
         protected Channel getChannel(final OpenOption... options) throws IOException {
             return newReadOnlyChannel(this, "byte[]", options);
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * The {@code options} parameter is ignored since a {@code byte[]} does not need an {@link OpenOption} to be read.
-         * </p>
+         * Gets an input stream over the original byte array.
+         *
+         * @param options Ignored.
          */
         @Override
         public InputStream getInputStream(final OpenOption... options) throws IOException {
@@ -487,6 +486,10 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
     /**
      * A {@link Channel} origin.
+     * <p>
+     * Input conversions require a {@link ReadableByteChannel} and output conversions require a {@link WritableByteChannel}.
+     * {@link #size()} requires a {@link SeekableByteChannel}.
+     * </p>
      *
      * @since 2.21.0
      */
@@ -508,11 +511,10 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
+         * Gets the wrapped channel.
          *
-         * <p>
-         * No conversion should occur when calling this method.
-         * </p>
+         * @param options Ignored.
+         * @return The wrapped channel.
          */
         @Override
         protected Channel getChannel(final OpenOption... options) throws IOException {
@@ -543,6 +545,11 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
             return Channels.newWriter(getChannel(WritableByteChannel.class, options), Charsets.toCharset(charset).newEncoder(), -1);
         }
 
+        /**
+         * Gets the size of the channel in bytes.
+         *
+         * @throws UnsupportedOperationException if the channel is not a {@link SeekableByteChannel}.
+         */
         @Override
         public long size() throws IOException {
             if (origin instanceof SeekableByteChannel) {
@@ -554,6 +561,12 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
     /**
      * A {@link CharSequence} origin.
+     * <p>
+     * Conversions to bytes use the {@linkplain Charset#defaultCharset() default charset}.
+     * Channels are read-only.
+     * </p>
+     *
+     * @since 2.13.0
      */
     public static class CharSequenceOrigin extends AbstractOrigin<CharSequence, CharSequenceOrigin> {
 
@@ -573,19 +586,21 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
             return origin.toString().getBytes(Charset.defaultCharset());
         }
 
+        /**
+         * Gets a read-only seekable byte channel over the encoded character sequence.
+         *
+         * @throws UnsupportedOperationException if {@link StandardOpenOption#WRITE} or {@link StandardOpenOption#APPEND} is requested.
+         */
         @Override
         protected Channel getChannel(final OpenOption... options) throws IOException {
             return newReadOnlyChannel(this, "CharSequence", options);
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * The {@code charset} parameter is ignored since a {@link CharSequence} does not need a {@link Charset} to be read.
-         * </p>
-         * <p>
-         * No conversion should occur when calling this method.
-         * </p>
+         * Gets the original character sequence.
+         *
+         * @param charset Ignored.
+         * @return The original character sequence.
          */
         @Override
         public CharSequence getCharSequence(final Charset charset) {
@@ -594,10 +609,9 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * The {@code options} parameter is ignored since a {@link CharSequence} does not need an {@link OpenOption} to be read.
-         * </p>
+         * Gets an input stream that encodes the character sequence using the {@linkplain Charset#defaultCharset() default charset}.
+         *
+         * @param options Ignored.
          */
         @Override
         public InputStream getInputStream(final OpenOption... options) throws IOException {
@@ -606,10 +620,9 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * The {@code charset} parameter is ignored since a {@link CharSequence} does not need a {@link Charset} to be read.
-         * </p>
+         * Gets a reader over the character sequence.
+         *
+         * @param charset Ignored.
          */
         @Override
         public Reader getReader(final Charset charset) throws IOException {
@@ -625,9 +638,6 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
     /**
      * A {@link File} origin.
-     * <p>
-     * Starting from this origin, you can get a byte array, a file, an input stream, an output stream, a path, a reader, and a writer.
-     * </p>
      */
     public static class FileOrigin extends AbstractOrigin<File, FileOrigin> {
 
@@ -654,11 +664,9 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
+         * Gets the original file.
          *
-         * <p>
-         * No conversion should occur when calling this method.
-         * </p>
+         * @return The original file.
          */
         @Override
         public File getFile() {
@@ -675,7 +683,7 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
     /**
      * An {@link InputStream} origin.
      * <p>
-     * This origin cannot provide some of the other aspects.
+     * Conversions read from the stream's current position. {@link #size()} reports the file size for a {@link FileInputStream} and is unsupported otherwise.
      * </p>
      */
     public static class InputStreamOrigin extends AbstractOrigin<InputStream, InputStreamOrigin> {
@@ -701,13 +709,10 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * The {@code options} parameter is ignored since a {@link InputStream} does not need an {@link OpenOption} to be read.
-         * </p>
-         * <p>
-         * No conversion should occur when calling this method.
-         * </p>
+         * Gets the original input stream.
+         *
+         * @param options Ignored.
+         * @return The original input stream.
          */
         @Override
         public InputStream getInputStream(final OpenOption... options) {
@@ -720,6 +725,11 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
             return new InputStreamReader(getInputStream(), Charsets.toCharset(charset));
         }
 
+        /**
+         * Gets the size of the entire file in bytes.
+         *
+         * @throws UnsupportedOperationException if the stream is not a {@link FileInputStream}.
+         */
         @Override
         public long size() throws IOException {
             if (origin instanceof FileInputStream) {
@@ -731,15 +741,19 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
     /**
      * An {@link IORandomAccessFile} origin.
+     * <p>
+     * This origin can also provide the {@link File} and {@link Path} of the open file.
+     * </p>
      *
      * @since 2.18.0
      */
     public static class IORandomAccessFileOrigin extends AbstractRandomAccessFileOrigin<IORandomAccessFile, IORandomAccessFileOrigin> {
 
         /**
-         * A {@link RandomAccessFile} origin.
+         * Constructs an origin for the given {@link IORandomAccessFile}.
          *
          * @param origin The origin, not null.
+         * @throws NullPointerException if {@code origin} is {@code null}.
          */
         public IORandomAccessFileOrigin(final IORandomAccessFile origin) {
             super(origin);
@@ -761,7 +775,7 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
     /**
      * An {@link OutputStream} origin.
      * <p>
-     * This origin cannot provide some of the other aspects.
+     * The stream can also be used as a {@link Writer} or a {@link WritableByteChannel}.
      * </p>
      */
     public static class OutputStreamOrigin extends AbstractOrigin<OutputStream, OutputStreamOrigin> {
@@ -782,13 +796,10 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * The {@code options} parameter is ignored since a {@link OutputStream} does not need an {@link OpenOption} to be written.
-         * </p>
-         * <p>
-         * No conversion should occur when calling this method.
-         * </p>
+         * Gets the original output stream.
+         *
+         * @param options Ignored.
+         * @return The original output stream.
          */
         @Override
         public OutputStream getOutputStream(final OpenOption... options) {
@@ -797,10 +808,9 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * The {@code options} parameter is ignored since a {@link OutputStream} does not need an {@link OpenOption} to be written.
-         * </p>
+         * Gets a writer that encodes characters to the output stream.
+         *
+         * @param options Ignored.
          */
         @Override
         public Writer getWriter(final Charset charset, final OpenOption... options) throws IOException {
@@ -811,7 +821,7 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
     /**
      * A {@link Path} origin.
      * <p>
-     * Starting from this origin, you can get a byte array, a file, an input stream, an output stream, a path, a reader, and a writer.
+     * Conversions to a file or random access file and reads using {@link #getByteArray(long, int)} require support for {@link Path#toFile()}.
      * </p>
      */
     public static class PathOrigin extends AbstractOrigin<Path, PathOrigin> {
@@ -842,11 +852,9 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
+         * Gets the original path.
          *
-         * <p>
-         * No conversion should occur when calling this method.
-         * </p>
+         * @return The original path.
          */
         @Override
         public Path getPath() {
@@ -858,19 +866,18 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
     /**
      * A {@link RandomAccessFile} origin.
      * <p>
-     * This origin cannot support File and Path since you cannot query a RandomAccessFile for those attributes; Use {@link IORandomAccessFileOrigin}
-     * instead.
+     * A {@link RandomAccessFile} does not expose its file name. Use {@link IORandomAccessFileOrigin} if you need a {@link File} or {@link Path}.
      * </p>
+     *
+     * @since 2.18.0
      */
     public static class RandomAccessFileOrigin extends AbstractRandomAccessFileOrigin<RandomAccessFile, RandomAccessFileOrigin> {
 
         /**
-         * A {@link RandomAccessFile} origin.
-         * <p>
-         * Starting from this origin, you can everything except a Path and a File.
-         * </p>
+         * Constructs an origin for the given random access file.
          *
          * @param origin The origin, not null.
+         * @throws NullPointerException if {@code origin} is {@code null}.
          */
         public RandomAccessFileOrigin(final RandomAccessFile origin) {
             super(origin);
@@ -881,7 +888,8 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
     /**
      * A {@link Reader} origin.
      * <p>
-     * This origin cannot provide conversions to other aspects.
+     * The remaining characters can be read as a {@link CharSequence}. Conversions to a byte array, an input stream, or a readable byte channel
+     * encode the characters using the {@linkplain Charset#defaultCharset() default charset}.
      * </p>
      */
     public static class ReaderOrigin extends AbstractOrigin<Reader, ReaderOrigin> {
@@ -908,10 +916,9 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * The {@code charset} parameter is ignored since a {@link Reader} does not need a {@link Charset} to be read.
-         * </p>
+         * Gets the remaining characters from the reader.
+         *
+         * @param charset Ignored.
          */
         @Override
         public CharSequence getCharSequence(final Charset charset) throws IOException {
@@ -919,10 +926,9 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * The {@code options} parameter is ignored since a {@link Reader} does not need an {@link OpenOption} to be read.
-         * </p>
+         * Gets an input stream that encodes the reader's characters using the {@linkplain Charset#defaultCharset() default charset}.
+         *
+         * @param options Ignored.
          */
         @Override
         public InputStream getInputStream(final OpenOption... options) throws IOException {
@@ -931,13 +937,10 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * The {@code charset} parameter is ignored since a {@link Reader} does not need a {@link Charset} to be read.
-         * </p>
-         * <p>
-         * No conversion should occur when calling this method.
-         * </p>
+         * Gets the original reader.
+         *
+         * @param charset Ignored.
+         * @return The original reader.
          */
         @Override
         public Reader getReader(final Charset charset) throws IOException {
@@ -948,18 +951,31 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
     /**
      * A {@link URI} origin.
+     * <p>
+     * HTTP and HTTPS URIs provide read access through a {@link URLConnection}. For these URIs, {@link #getInputStream(OpenOption...)} and
+     * {@link #getChannel(Class, OpenOption...)} accept {@link URIOpenOption} and ignore other open options.
+     * </p>
+     * <p>
+     * Other URIs and operations that require a path rely on {@link Paths#get(URI)} and a file system provider for the URI scheme.
+     * </p>
      */
     public static class URIOrigin extends AbstractOrigin<URI, URIOrigin> {
 
         /**
-         * Options for connect and read from a URI.
+         * Connection and read timeouts for HTTP and HTTPS URIs.
+         * <p>
+         * Each non-null timeout is converted to milliseconds when opening the connection. The result must fit in a non-negative {@code int}.
+         * A timeout of zero milliseconds means no timeout.
+         * </p>
          *
          * @since 2.22.0
+         * @see URLConnection#setConnectTimeout(int)
+         * @see URLConnection#setReadTimeout(int)
          */
         public static final class URIOpenOption implements OpenOption {
 
             /**
-             * Builds URIOpenOption.
+             * Builds a {@link URIOpenOption}.
              */
             public static class Builder extends AbstractSupplier<URIOpenOption, Builder> {
 
@@ -973,16 +989,21 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
                     // empty
                 }
 
+                /**
+                 * Gets a new option with the configured timeouts.
+                 *
+                 * @return A new URI open option.
+                 */
                 @Override
                 public URIOpenOption get() {
                     return new URIOpenOption(this);
                 }
 
                 /**
-                 * Sets the connect timeout duration.
+                 * Sets the connection timeout.
                  *
-                 * @param connectTimeout The connect timeout duration.
-                 * @return {@code this instance}.
+                 * @param connectTimeout The connection timeout, or {@code null} to omit this setting when opening the connection.
+                 * @return {@code this} instance.
                  */
                 public Builder setConnectTimeout(final Duration connectTimeout) {
                     this.connectTimeout = connectTimeout;
@@ -990,10 +1011,10 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
                 }
 
                 /**
-                 * Sets the read timeout duration.
+                 * Sets the read timeout.
                  *
-                 * @param readTimeout The read timeout duration.
-                 * @return {@code this instance}.
+                 * @param readTimeout The read timeout, or {@code null} to omit this setting when opening the connection.
+                 * @return {@code this} instance.
                  */
                 public Builder setReadTimeout(final Duration readTimeout) {
                     this.readTimeout = readTimeout;
@@ -1060,8 +1081,9 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
+         * Gets a readable byte channel for an HTTP or HTTPS URI, or a seekable byte channel for a file system URI.
          *
+         * @param options Timeout options for HTTP and HTTPS, or file open options for a file system URI.
          * @see URIOpenOption
          */
         @Override
@@ -1079,11 +1101,9 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * Set timeouts with a {@link URIOpenOption}.
-         * </p>
+         * Gets an input stream from an HTTP or HTTPS connection or from the file system.
          *
+         * @param options Timeout options for HTTP and HTTPS, or file open options for a file system URI.
          * @see URIOpenOption
          * @see URLConnection#setConnectTimeout(int)
          * @see URLConnection#setReadTimeout(int)
@@ -1115,6 +1135,12 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
             return connection.getInputStream();
         }
 
+        /**
+         * Gets the path for this URI from its file system provider.
+         *
+         * @throws java.nio.file.FileSystemNotFoundException if the file system does not exist and cannot be created automatically, or no provider is installed.
+         * @see Paths#get(URI)
+         */
         @Override
         public Path getPath() {
             return Paths.get(get());
@@ -1137,7 +1163,8 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
     /**
      * A {@link Writer} origin.
      * <p>
-     * This origin cannot provide conversions to other aspects.
+     * The output stream and writable byte channel decode bytes using the {@linkplain Charset#defaultCharset() default charset} and write the
+     * resulting characters to the writer.
      * </p>
      */
     public static class WriterOrigin extends AbstractOrigin<Writer, WriterOrigin> {
@@ -1158,10 +1185,9 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * The {@code options} parameter is ignored since a {@link Writer} does not need an {@link OpenOption} to be written.
-         * </p>
+         * Gets an output stream that decodes bytes using the {@linkplain Charset#defaultCharset() default charset}.
+         *
+         * @param options Ignored.
          */
         @Override
         public OutputStream getOutputStream(final OpenOption... options) throws IOException {
@@ -1170,16 +1196,11 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         }
 
         /**
-         * {@inheritDoc}
-         * <p>
-         * The {@code charset} parameter is ignored since a {@link Writer} does not need a {@link Charset} to be written.
-         * </p>
-         * <p>
-         * The {@code options} parameter is ignored since a {@link Writer} does not need an {@link OpenOption} to be written.
-         * </p>
-         * <p>
-         * No conversion should occur when calling this method.
-         * </p>
+         * Gets the original writer.
+         *
+         * @param charset Ignored.
+         * @param options Ignored.
+         * @return The original writer.
          */
         @Override
         public Writer getWriter(final Charset charset, final OpenOption... options) throws IOException {
@@ -1233,25 +1254,30 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
     }
 
     /**
-     * Gets this origin as a byte array, if possible.
+     * Gets a byte array from the origin.
      *
-     * @return this origin as a byte array, if possible.
+     * @return The bytes from the origin.
      * @throws IOException                   if an I/O error occurs.
-     * @throws UnsupportedOperationException if the origin cannot be converted to a Path.
+     * @throws UnsupportedOperationException if the origin cannot provide a byte array.
      */
     public byte[] getByteArray() throws IOException {
         return Files.readAllBytes(getPath());
     }
 
     /**
-     * Gets a portion of this origin as a byte array, if possible.
+     * Gets a range of bytes from the origin.
+     * <p>
+     * The default implementation copies a range from {@link #getByteArray()}. File, path, and random access file origins instead seek to the given
+     * position and read exactly {@code length} bytes.
+     * </p>
      *
-     * @param position The initial index of the range to be copied, inclusive.
-     * @param length   How many bytes to copy.
-     * @return this origin as a byte array, if possible.
-     * @throws UnsupportedOperationException if the origin cannot be converted to a Path.
-     * @throws ArithmeticException           if the {@code position} overflows an int.
-     * @throws IOException                   if an I/O error occurs.
+     * @param position The zero-based byte offset of the first byte to read.
+     * @param length   The number of bytes to read.
+     * @return A byte array containing the requested range.
+     * @throws ArithmeticException           if the default implementation cannot represent {@code position} as an {@code int}.
+     * @throws IllegalArgumentException      if {@code length} is negative or the default implementation receives a range outside the byte array.
+     * @throws IOException                   if an I/O error occurs, including a failed seek or a short read from a random access file.
+     * @throws UnsupportedOperationException if the origin cannot provide the requested byte range.
      * @since 2.13.0
      */
     public byte[] getByteArray(final long position, final int length) throws IOException {
@@ -1265,16 +1291,26 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
     }
 
     /**
-     * Gets this origin as a Channel of the given type, if possible.
+     * Gets a channel of the requested type from the origin.
+     * <p>
+     * The requested type is checked against the channel returned by {@link #getChannel(OpenOption...)}.
+     * For example, a read-only {@link SeekableByteChannel} implements {@link WritableByteChannel}, but a write to it throws
+     * {@link java.nio.channels.NonWritableChannelException}.
+     * </p>
+     * <p>
+     * If the channel type does not match, this method closes channels opened for file, path, and URI origins.
+     * It leaves caller-supplied resources open.
+     * </p>
      *
-     * @param channelType The type of channel to return.
-     * @param options Options specifying how a file-based origin is opened, ignored otherwise.
-     * @return A new Channel on the origin of the given type.
-     * @param <C> The type of channel to return.
-     * @throws IOException                   If an I/O error occurs.
-     * @throws UnsupportedOperationException If this origin cannot be converted to a channel of the given type.
-     * @see #getChannel(OpenOption...)
+     * @param <C>         The channel type.
+     * @param channelType The requested channel type, such as {@link ReadableByteChannel}.
+     * @param options     Open options interpreted by the origin.
+     * @return A channel of the requested type, which may be an existing channel.
+     * @throws NullPointerException          if {@code channelType} is {@code null}.
+     * @throws IOException                   if an I/O error occurs.
+     * @throws UnsupportedOperationException if the origin cannot provide the requested channel type or does not support a requested option.
      * @since 2.21.0
+     * @see #getChannel(OpenOption...)
      */
     public final <C extends Channel> C getChannel(final Class<C> channelType, final OpenOption... options) throws IOException {
         Objects.requireNonNull(channelType, "channelType");
@@ -1291,82 +1327,88 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
     }
 
     /**
-     * Gets this origin as a Channel, if possible.
+     * Gets a channel from the origin.
      *
-     * @param options Options specifying how a file-based origin is opened, ignored otherwise.
-     * @return A new Channel on the origin.
-     * @throws IOException                   If an I/O error occurs.
-     * @throws UnsupportedOperationException If this origin cannot be converted to a channel.
-     * @see #getChannel(Class, OpenOption...)
+     * @param options Open options interpreted by the origin.
+     * @return A channel, which may be an existing channel.
+     * @throws IOException                   if an I/O error occurs.
+     * @throws UnsupportedOperationException if the origin cannot provide a channel or does not support a requested option.
      * @since 2.21.0
+     * @see #getChannel(Class, OpenOption...)
      */
     protected Channel getChannel(final OpenOption... options) throws IOException {
         throw unsupportedOperation("getChannel");
     }
 
     /**
-     * Gets this origin as a byte array, if possible.
+     * Gets a character sequence from the origin, decoding bytes if needed.
      *
-     * @param charset The charset to use if conversion from bytes is needed.
-     * @return this origin as a byte array, if possible.
+     * @param charset The charset to use when decoding bytes. Character-based origins ignore this parameter.
+     * @return A character sequence.
+     * @throws NullPointerException          if decoding bytes is required and {@code charset} is {@code null}.
      * @throws IOException                   if an I/O error occurs.
-     * @throws UnsupportedOperationException if the origin cannot be converted to a Path.
+     * @throws UnsupportedOperationException if the origin cannot provide a character sequence.
+     * @since 2.13.0
      */
     public CharSequence getCharSequence(final Charset charset) throws IOException {
         return new String(getByteArray(), charset);
     }
 
     /**
-     * Gets this origin as a File, if possible.
+     * Gets a file from the origin.
      *
-     * @return this origin as a File, if possible.
-     * @throws UnsupportedOperationException if this method is not implemented in a concrete subclass.
+     * @return A file.
+     * @throws UnsupportedOperationException if the origin cannot provide a file.
      */
     public File getFile() {
         throw unsupportedOperation("getFile");
     }
 
     /**
-     * Gets this origin as an InputStream, if possible.
+     * Gets an input stream from the origin.
      *
-     * @param options options specifying how the file is opened.
-     * @return this origin as an InputStream, if possible.
+     * @param options Open options interpreted by the origin.
+     * @return An input stream.
      * @throws IOException                   if an I/O error occurs.
-     * @throws UnsupportedOperationException if the origin cannot be converted to a Path.
+     * @throws UnsupportedOperationException if the origin cannot provide an input stream or does not support a requested option.
      */
     public InputStream getInputStream(final OpenOption... options) throws IOException {
         return Files.newInputStream(getPath(), options);
     }
 
     /**
-     * Gets this origin as an OutputStream, if possible.
+     * Gets an output stream from the origin.
      *
-     * @param options options specifying how the file is opened.
-     * @return this origin as an OutputStream, if possible.
+     * @param options Open options interpreted by the origin.
+     * @return An output stream.
      * @throws IOException                   if an I/O error occurs.
-     * @throws UnsupportedOperationException if the origin cannot be converted to a Path.
+     * @throws UnsupportedOperationException if the origin cannot provide an output stream or does not support a requested option.
      */
     public OutputStream getOutputStream(final OpenOption... options) throws IOException {
         return Files.newOutputStream(getPath(), options);
     }
 
     /**
-     * Gets this origin as a Path, if possible.
+     * Gets a path from the origin.
      *
-     * @return this origin as a Path, if possible.
-     * @throws UnsupportedOperationException if this method is not implemented in a concrete subclass.
+     * @return A path.
+     * @throws UnsupportedOperationException if the origin cannot provide a path.
      */
     public Path getPath() {
         throw unsupportedOperation("getPath");
     }
 
     /**
-     * Gets this origin as a RandomAccessFile, if possible.
+     * Gets a random access file from the origin.
+     * <p>
+     * The default implementation opens {@link #getFile()} in the mode selected by {@link RandomAccessFileMode#valueOf(OpenOption...)}.
+     * With no options, the file is opened for reading.
+     * </p>
      *
-     * @param openOption options like {@link StandardOpenOption}.
-     * @return this origin as a RandomAccessFile, if possible.
-     * @throws FileNotFoundException         See {@link RandomAccessFile#RandomAccessFile(File, String)}.
-     * @throws UnsupportedOperationException if this method is not implemented in a concrete subclass.
+     * @param openOption Options used to select the access mode when opening a file.
+     * @return A random access file, which may already be open.
+     * @throws FileNotFoundException         if the file cannot be opened in the requested mode.
+     * @throws UnsupportedOperationException if the origin cannot provide a random access file.
      * @since 2.18.0
      */
     public RandomAccessFile getRandomAccessFile(final OpenOption... openOption) throws FileNotFoundException {
@@ -1374,43 +1416,45 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
     }
 
     /**
-     * Gets a new Reader on the origin, buffered by default.
+     * Gets a reader from the origin, decoding bytes if needed.
      *
-     * @param charset The charset to use for decoding, null maps to the default Charset.
-     * @return A new Reader on the origin.
-     * @throws IOException Thrown if an I/O error occurs opening the file.
+     * @param charset The charset to use for decoding, or {@code null} to use the {@linkplain Charset#defaultCharset() default charset}.
+     * @return A reader.
+     * @throws IOException                   if an I/O error occurs.
+     * @throws UnsupportedOperationException if the origin cannot provide a reader.
      */
     public Reader getReader(final Charset charset) throws IOException {
         return Files.newBufferedReader(getPath(), Charsets.toCharset(charset));
     }
 
     /**
-     * Gets simple name of the underlying class.
+     * Gets the simple name of this origin's class.
      *
-     * @return The simple name of the underlying class.
+     * @return The simple class name.
      */
     private String getSimpleClassName() {
         return getClass().getSimpleName();
     }
 
     /**
-     * Gets a new Writer on the origin, buffered by default.
+     * Gets a writer for the origin, encoding characters if needed.
      *
-     * @param charset The charset to use for encoding.
-     * @param options options specifying how the file is opened.
-     * @return A new Writer on the origin.
-     * @throws IOException                   if an I/O error occurs opening or creating the file.
-     * @throws UnsupportedOperationException if the origin cannot be converted to a Path.
+     * @param charset The charset to use for encoding, or {@code null} to use the {@linkplain Charset#defaultCharset() default charset}.
+     * @param options Open options interpreted by the origin.
+     * @return A writer.
+     * @throws IOException                   if an I/O error occurs.
+     * @throws UnsupportedOperationException if the origin cannot provide a writer or does not support a requested option.
      */
     public Writer getWriter(final Charset charset, final OpenOption... options) throws IOException {
         return Files.newBufferedWriter(getPath(), Charsets.toCharset(charset), options);
     }
 
     /**
-     * Gets the size of the origin, if possible.
+     * Gets the size of the origin.
      *
-     * @return The size of the origin in bytes or characters.
-     * @throws IOException Thrown if an I/O error occurs.
+     * @return The length in UTF-16 code units for a {@link CharSequence} origin, or the size in bytes for other supported origins.
+     * @throws IOException                   if an I/O error occurs.
+     * @throws UnsupportedOperationException if the origin cannot provide its size.
      * @since 2.13.0
      */
     public long size() throws IOException {
