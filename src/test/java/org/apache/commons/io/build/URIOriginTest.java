@@ -167,6 +167,15 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
         }
     }
 
+    @ParameterizedTest
+    @MethodSource("httpUris")
+    void testGetCharSequenceHttpNullCharset(final URI uri) throws IOException {
+        final byte[] bytes = "caf\u00e9".getBytes(StandardCharsets.UTF_8);
+        try (InputStream input = new ByteArrayInputStream(bytes)) {
+            assertEquals(new String(bytes, Charset.defaultCharset()), newHttpOrigin(uri, input).getCharSequence(null).toString());
+        }
+    }
+
     @Test
     void testGetInputStreamFileURI() throws IOException {
         try (InputStream input = getOriginRo().getInputStream(StandardOpenOption.READ)) {

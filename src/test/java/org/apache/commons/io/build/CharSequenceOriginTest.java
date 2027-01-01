@@ -18,6 +18,7 @@ package org.apache.commons.io.build;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
@@ -49,6 +50,12 @@ class CharSequenceOriginTest extends AbstractOriginTest<CharSequence, CharSequen
     @Override
     protected CharSequenceOrigin newOriginRw() {
         return new CharSequenceOrigin("World");
+    }
+
+    @Override
+    @Test
+    void testGetCharSequenceNullCharset() throws IOException {
+        assertSame(getOriginRo().get(), getOriginRo().getCharSequence(null));
     }
 
     @Override

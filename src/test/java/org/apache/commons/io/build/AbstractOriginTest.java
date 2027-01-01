@@ -182,6 +182,11 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
     }
 
     @Test
+    void testGetCharSequenceNullCharset() throws IOException {
+        assertEquals(new String(getFixtureByteArray(), Charset.defaultCharset()), getOriginRo().getCharSequence(null).toString());
+    }
+
+    @Test
     void testGetFile() throws IOException {
         testGetFile(getOriginRo().getFile(), RO_LENGTH);
         FileUtils.touch(getOriginRw().getFile());

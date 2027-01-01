@@ -1378,15 +1378,15 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
     /**
      * Gets a character sequence from the origin, decoding bytes if needed.
      *
-     * @param charset The charset to use when decoding bytes. Character-based origins ignore this parameter.
+     * @param charset The charset to use for decoding, or {@code null} to use the {@linkplain Charset#defaultCharset() default charset}.
+     *                {@link CharSequenceOrigin} and {@link ReaderOrigin} ignore this parameter.
      * @return A character sequence.
-     * @throws NullPointerException          if decoding bytes is required and {@code charset} is {@code null}.
      * @throws IOException                   if an I/O error occurs.
      * @throws UnsupportedOperationException if the origin cannot provide a character sequence.
      * @since 2.13.0
      */
     public CharSequence getCharSequence(final Charset charset) throws IOException {
-        return new String(getByteArray(), charset);
+        return new String(getByteArray(), Charsets.toCharset(charset));
     }
 
     /**

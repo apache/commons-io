@@ -85,6 +85,12 @@ class WriterStreamOriginTest extends AbstractOriginTest<Writer, WriterOrigin> {
 
     @Override
     @Test
+    void testGetCharSequenceNullCharset() {
+        assertThrows(UnsupportedOperationException.class, super::testGetCharSequenceNullCharset);
+    }
+
+    @Override
+    @Test
     void testGetFile() {
         // Cannot convert a Writer to a File.
         assertThrows(UnsupportedOperationException.class, super::testGetFile);

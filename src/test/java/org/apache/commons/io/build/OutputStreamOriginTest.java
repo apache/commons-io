@@ -85,6 +85,12 @@ class OutputStreamOriginTest extends AbstractOriginTest<OutputStream, OutputStre
 
     @Override
     @Test
+    void testGetCharSequenceNullCharset() {
+        assertThrows(UnsupportedOperationException.class, super::testGetCharSequenceNullCharset);
+    }
+
+    @Override
+    @Test
     void testGetFile() {
         // Cannot convert a OutputStream to a File.
         assertThrows(UnsupportedOperationException.class, super::testGetFile);

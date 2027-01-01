@@ -17,6 +17,7 @@
 package org.apache.commons.io.build;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.FileNotFoundException;
@@ -67,6 +68,15 @@ class ReaderOriginTest extends AbstractOriginTest<Reader, ReaderOrigin> {
         final String text = "A\uD800";
         try (Reader reader = new StringReader(text)) {
             assertArrayEquals(text.getBytes(Charset.defaultCharset()), new ReaderOrigin(reader).getByteArray());
+        }
+    }
+
+    @Override
+    @Test
+    void testGetCharSequenceNullCharset() throws IOException {
+        final String text = "caf\u00e9";
+        try (Reader reader = new StringReader(text)) {
+            assertEquals(text, new ReaderOrigin(reader).getCharSequence(null).toString());
         }
     }
 
