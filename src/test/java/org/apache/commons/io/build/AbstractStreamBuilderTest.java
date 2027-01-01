@@ -317,6 +317,13 @@ class AbstractStreamBuilderTest {
     }
 
     @Test
+    void testSetCharsetNullWithCustomDefault() {
+        final Builder builder = builder().setCharsetDefault(OTHER_CHARSET);
+        assertEquals(OTHER_CHARSET, builder.setCharset(Charset.defaultCharset()).setCharset((Charset) null).getCharset());
+        assertEquals(OTHER_CHARSET, builder.setCharset(Charset.defaultCharset()).setCharset((String) null).getCharset());
+    }
+
+    @Test
     void testSetFileGetByteArray() throws Exception {
         final Builder builder = builder();
         final Path path = Paths.get(AbstractOriginTest.FILE_NAME_RO);
