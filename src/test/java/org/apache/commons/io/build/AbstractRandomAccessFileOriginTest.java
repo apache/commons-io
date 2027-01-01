@@ -17,6 +17,10 @@
 
 package org.apache.commons.io.build;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
@@ -28,6 +32,7 @@ import org.apache.commons.io.build.AbstractOrigin.AbstractRandomAccessFileOrigin
 import org.apache.commons.io.build.AbstractOrigin.IORandomAccessFileOrigin;
 import org.apache.commons.io.build.AbstractOrigin.RandomAccessFileOrigin;
 import org.apache.commons.lang3.ArrayUtils;
+import org.junit.jupiter.api.Test;
 
 /**
  * Tests {@link RandomAccessFileOrigin} and {@link IORandomAccessFileOrigin}.
@@ -45,5 +50,24 @@ public abstract class AbstractRandomAccessFileOriginTest<T extends RandomAccessF
         // Reset the file
         final Path rwPath = tempPath.resolve(FILE_NAME_RW);
         Files.write(rwPath, ArrayUtils.EMPTY_BYTE_ARRAY, StandardOpenOption.CREATE);
+    }
+
+    @Test
+    void testGetByteArrayInvalidRangePreservesFilePointer() throws IOException {
+        final T file = getOriginRo().get();
+        file.seek(1);
+        assertThrows(IOException.class, () -> getOriginRo().getByteArray(-1, 1));
+        assertEquals(1, file.getFilePointer());
+        assertThrows(IllegalArgumentException.class, () -> getOriginRo().getByteArray(2, -1));
+        assertEquals(1, file.getFilePointer());
+        assertThrows(EOFException.class, () -> getOriginRo().getByteArray(Long.MAX_VALUE, 1));
+        assertEquals(1, file.getFilePointer());
+    }
+
+    @Test
+    void testGetByteArrayLongPosition() throws IOException {
+        final long position = Integer.MAX_VALUE + 1L;
+        assertEquals(0, getOriginRo().getByteArray(position, 0).length);
+        assertEquals(position, getOriginRo().get().getFilePointer());
     }
 }

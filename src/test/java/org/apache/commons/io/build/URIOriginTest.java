@@ -19,6 +19,7 @@ package org.apache.commons.io.build;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
@@ -111,6 +112,18 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
             assertArrayEquals(bytes, newHttpOrigin(uri, input).getByteArray());
             assertThrows(IOException.class, input::read);
         }
+    }
+
+    @ParameterizedTest
+    @MethodSource("httpUris")
+    void testGetByteArrayHttpInvalidRange(final URI uri) {
+        final URIOrigin origin = new URIOrigin(uri) {
+            @Override
+            public InputStream getInputStream(final OpenOption... options) {
+                return fail("An invalid range must not open a connection.");
+            }
+        };
+        assertThrows(IllegalArgumentException.class, () -> origin.getByteArray(0, -1));
     }
 
     @ParameterizedTest

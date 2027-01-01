@@ -29,7 +29,7 @@ import org.apache.commons.io.build.AbstractOrigin.IORandomAccessFileOrigin;
  *
  * @see RandomAccessFile
  */
-class IORandomAccessFileOriginTest extends AbstractOriginTest<IORandomAccessFile, IORandomAccessFileOrigin> {
+class IORandomAccessFileOriginTest extends AbstractRandomAccessFileOriginTest<IORandomAccessFile, IORandomAccessFileOrigin> {
 
     @SuppressWarnings("resource")
     @Override

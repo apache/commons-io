@@ -16,6 +16,7 @@
  */
 package org.apache.commons.io.build;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.FileInputStream;
@@ -50,6 +51,15 @@ class InputStreamOriginTest extends AbstractOriginTest<InputStream, InputStreamO
     @Override
     protected InputStreamOrigin newOriginRw() {
         return new InputStreamOrigin(CharSequenceInputStream.builder().setCharSequence("World").get());
+    }
+
+    @Test
+    void testGetByteArrayInvalidRangeDoesNotConsumeInput() throws IOException {
+        assertThrows(IllegalArgumentException.class, () -> getOriginRo().getByteArray(-1, 1));
+        assertThrows(IllegalArgumentException.class, () -> getOriginRo().getByteArray(1, -1));
+        assertThrows(IllegalArgumentException.class, () -> getOriginRo().getByteArray(Integer.MAX_VALUE, 1));
+        assertThrows(ArithmeticException.class, () -> getOriginRo().getByteArray(Integer.MAX_VALUE + 1L, 0));
+        assertArrayEquals(getFixtureByteArray(), getOriginRo().getByteArray());
     }
 
     @Override

@@ -20,6 +20,7 @@ package org.apache.commons.io.build;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.Closeable;
+import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -376,6 +377,7 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
         @Override
         public byte[] getByteArray(final long position, final int length) throws IOException {
+            checkFileRange(position, length);
             return RandomAccessFiles.read(origin, position, length);
         }
 
@@ -653,6 +655,7 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
         @Override
         public byte[] getByteArray(final long position, final int length) throws IOException {
+            checkFileRange(position, length);
             try (RandomAccessFile raf = RandomAccessFileMode.READ_ONLY.create(origin)) {
                 return RandomAccessFiles.read(raf, position, length);
             }
@@ -838,6 +841,7 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
         @Override
         public byte[] getByteArray(final long position, final int length) throws IOException {
+            checkFileRange(position, length);
             return RandomAccessFileMode.READ_ONLY.apply(origin, raf -> RandomAccessFiles.read(raf, position, length));
         }
 
@@ -1210,6 +1214,26 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
     }
 
     /**
+     * Checks a byte range before opening or seeking in a random access file.
+     *
+     * @param position The zero-based file offset.
+     * @param length   The number of bytes to read.
+     * @throws IllegalArgumentException if the length is negative.
+     * @throws IOException              if the position is negative or the range exceeds the largest possible file size.
+     */
+    private static void checkFileRange(final long position, final int length) throws IOException {
+        if (position < 0) {
+            throw new IOException("Negative seek offset: " + position);
+        }
+        if (length < 0) {
+            throw new IllegalArgumentException("Negative length: " + length);
+        }
+        if (position > Long.MAX_VALUE - length) {
+            throw new EOFException("Byte range exceeds the maximum file size.");
+        }
+    }
+
+    /**
      * Creates a read-only channel over the origin's bytes.
      *
      * @param origin     The origin to read.
@@ -1266,28 +1290,34 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
     /**
      * Gets a range of bytes from the origin.
+     *
      * <p>
-     * The default implementation copies a range from {@link #getByteArray()}. File, path, and random access file origins instead seek to the given
-     * position and read exactly {@code length} bytes.
+     * The default implementation rejects negative or overflowing array ranges before calling {@link #getByteArray()}.
+     * It then checks the range against the actual array length. File, path, and random access file origins accept {@code long} offsets
+     * and validate the range before opening or seeking in the file.
      * </p>
      *
      * @param position The zero-based byte offset of the first byte to read.
      * @param length   The number of bytes to read.
      * @return A byte array containing the requested range.
      * @throws ArithmeticException           if the default implementation cannot represent {@code position} as an {@code int}.
+     * @throws EOFException                  if a random access file cannot supply all {@code length} bytes before the end of the file.
      * @throws IllegalArgumentException      if {@code length} is negative or the default implementation receives a range outside the byte array.
-     * @throws IOException                   if an I/O error occurs, including a failed seek or a short read from a random access file.
+     * @throws IOException                   if the file position is negative or an I/O error occurs.
      * @throws UnsupportedOperationException if the origin cannot provide the requested byte range.
      * @since 2.13.0
      */
     public byte[] getByteArray(final long position, final int length) throws IOException {
-        final byte[] bytes = getByteArray();
-        // Checks for int overflow.
         final int start = Math.toIntExact(position);
-        if (start < 0 || length < 0 || start + length < 0 || start + length > bytes.length) {
+        if (start < 0 || length < 0 || start > Integer.MAX_VALUE - length) {
+            throw new IllegalArgumentException("Invalid byte range (start: " + start + ", length: " + length + ").");
+        }
+        final int end = start + length;
+        final byte[] bytes = getByteArray();
+        if (end > bytes.length) {
             throw new IllegalArgumentException("Couldn't read array (start: " + start + ", length: " + length + ", data length: " + bytes.length + ").");
         }
-        return Arrays.copyOfRange(bytes, start, start + length);
+        return Arrays.copyOfRange(bytes, start, end);
     }
 
     /**

@@ -16,6 +16,8 @@
  */
 package org.apache.commons.io.build;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -24,6 +26,7 @@ import java.nio.file.StandardOpenOption;
 
 import org.apache.commons.io.build.AbstractOrigin.FileOrigin;
 import org.apache.commons.lang3.ArrayUtils;
+import org.junit.jupiter.api.Test;
 
 /**
  * Tests {@link FileOrigin}.
@@ -49,5 +52,11 @@ class FileOriginTest extends AbstractOriginTest<File, FileOrigin> {
         // Reset the file
         final Path rwPath = tempPath.resolve(FILE_NAME_RW);
         Files.write(rwPath, ArrayUtils.EMPTY_BYTE_ARRAY, StandardOpenOption.CREATE);
+    }
+
+    @Test
+    void testGetByteArrayNegativeLengthBeforeOpen() {
+        final FileOrigin origin = new FileOrigin(tempPath.resolve("missing").toFile());
+        assertThrows(IllegalArgumentException.class, () -> origin.getByteArray(0, -1));
     }
 }
