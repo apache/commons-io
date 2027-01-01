@@ -53,6 +53,7 @@ import org.apache.commons.lang3.RandomUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -113,6 +114,12 @@ class AbstractStreamBuilderTest {
                 },
                 (b, test) -> test.accept(b.setURI(path.toUri()), expected));
         // @formatter:on
+    }
+
+    private static Stream<Arguments> openOptionArrays() {
+        return Stream.of(
+                Arguments.of(new StandardOpenOption[] { StandardOpenOption.READ }, LinkOption.NOFOLLOW_LINKS),
+                Arguments.of(new LinkOption[] { LinkOption.NOFOLLOW_LINKS }, StandardOpenOption.READ));
     }
 
     private void assertResult(final char[] arr, final int size) {
@@ -353,6 +360,17 @@ class AbstractStreamBuilderTest {
         // Check that changes to the array returned by getOpenOptions() affect the builder.
         builder.getOpenOptions()[0] = StandardOpenOption.CREATE;
         assertArrayEquals(new OpenOption[] { StandardOpenOption.CREATE, StandardOpenOption.WRITE }, builder.getOpenOptions());
+    }
+
+    @ParameterizedTest
+    @MethodSource("openOptionArrays")
+    void testSetOpenOptionsSubtypeArray(final OpenOption[] options, final OpenOption replacement) {
+        final OpenOption original = options[0];
+        final Builder builder = builder().setOpenOptions(options);
+        assertArrayEquals(options, builder.getOpenOptions());
+        builder.getOpenOptions()[0] = replacement;
+        assertSame(replacement, builder.getOpenOptions()[0]);
+        assertSame(original, options[0]);
     }
 
     @Test

@@ -29,6 +29,7 @@ import java.nio.channels.ReadableByteChannel;
 import java.nio.charset.Charset;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.function.IntUnaryOperator;
 
 import org.apache.commons.io.Charsets;
@@ -443,7 +444,8 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     /**
      * Sets the open options passed to the origin.
      * <p>
-     * The builder copies the supplied array. Subclasses and origins may ignore these options.
+     * The builder copies the supplied array into an {@code OpenOption[]} so that any {@link OpenOption} can replace an entry.
+     * Subclasses and origins may ignore these options.
      * </p>
      *
      * @param openOptions The open options, or a {@code null} array to clear the options.
@@ -457,7 +459,7 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
      * @see #getWriter()
      */
     public B setOpenOptions(final OpenOption... openOptions) {
-        this.openOptions = openOptions != null ? openOptions.clone() : DEFAULT_OPEN_OPTIONS;
+        this.openOptions = openOptions != null ? Arrays.copyOf(openOptions, openOptions.length, OpenOption[].class) : DEFAULT_OPEN_OPTIONS;
         return asThis();
     }
 }
