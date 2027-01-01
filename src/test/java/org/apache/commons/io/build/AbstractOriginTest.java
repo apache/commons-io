@@ -94,10 +94,10 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
         }
     }
 
-    private void checkRead(final ReadableByteChannel channel) throws IOException {
-        final ByteBuffer buffer = ByteBuffer.allocate(RO_LENGTH);
+    private void checkRead(final ReadableByteChannel channel, final byte[] expected) throws IOException {
+        final ByteBuffer buffer = ByteBuffer.allocate(expected.length);
         checkTransfer(buffer, channel::read);
-        assertArrayEquals(getFixtureByteArray(), buffer.array());
+        assertArrayEquals(expected, buffer.array());
         buffer.clear();
         assertEquals(IOUtils.EOF, channel.read(buffer));
     }
@@ -109,7 +109,7 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
             assertTrue(count > 0, () -> "Expected a positive byte count, got " + count);
             assertEquals(buffer.position() - position, count);
         }
-        assertEquals(RO_LENGTH, buffer.position());
+        assertEquals(buffer.capacity(), buffer.position());
     }
 
     private void checkWriter(final Charset charset) throws IOException {
@@ -142,6 +142,10 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
     }
 
     byte[] getFixtureByteArray() throws IOException {
+        final T source = getOriginRo().get();
+        if (source instanceof CharSequence || source instanceof Reader) {
+            return getFixtureString().getBytes(Charset.defaultCharset());
+        }
         return IOUtils.resourceToByteArray(FILE_RES_RO);
     }
 
@@ -185,12 +189,12 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
 
     @Test
     void testGetByteArrayAt_0_1() throws IOException {
-        assertArrayEquals(new byte[] { '1' }, getOriginRo().getByteArray(0, 1));
+        assertArrayEquals(new byte[] { getFixtureByteArray()[0] }, getOriginRo().getByteArray(0, 1));
     }
 
     @Test
     void testGetByteArrayAt_1_1() throws IOException {
-        assertArrayEquals(new byte[] { '2' }, getOriginRo().getByteArray(1, 1));
+        assertArrayEquals(new byte[] { getFixtureByteArray()[1] }, getOriginRo().getByteArray(1, 1));
     }
 
     @Test
@@ -275,17 +279,18 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
 
     @Test
     void testGetReadableByteChannel() throws IOException {
+        final byte[] expected = getFixtureByteArray();
         try (ReadableByteChannel channel = getOriginRo().getChannel(ReadableByteChannel.class, StandardOpenOption.READ)) {
             final SeekableByteChannel seekable = channel instanceof SeekableByteChannel ? (SeekableByteChannel) channel : null;
             assertNotNull(channel);
             assertTrue(channel.isOpen());
             if (seekable != null) {
                 assertEquals(0, seekable.position());
-                assertEquals(RO_LENGTH, seekable.size());
+                assertEquals(expected.length, seekable.size());
             }
-            checkRead(channel);
+            checkRead(channel, expected);
             if (seekable != null) {
-                assertEquals(RO_LENGTH, seekable.position());
+                assertEquals(expected.length, seekable.position());
             }
         }
     }
@@ -329,7 +334,7 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
             try (ReadableByteChannel channel = getOriginRw().getChannel(ReadableByteChannel.class, StandardOpenOption.READ)) {
                 assertNotNull(channel);
                 assertTrue(channel.isOpen());
-                checkRead(channel);
+                checkRead(channel, getFixtureByteArray());
             }
         }
         setOriginRw(newOriginRw());

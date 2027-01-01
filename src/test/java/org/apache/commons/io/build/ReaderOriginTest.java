@@ -20,8 +20,6 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import java.io.FileNotFoundException;
-import java.io.FileReader;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
@@ -43,8 +41,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 class ReaderOriginTest extends AbstractOriginTest<Reader, ReaderOrigin> {
 
     @Override
-    protected ReaderOrigin newOriginRo() throws FileNotFoundException {
-        return new ReaderOrigin(new FileReader(FILE_NAME_RO));
+    protected ReaderOrigin newOriginRo() throws IOException {
+        return new ReaderOrigin(new StringReader(getFixtureString()));
     }
 
     @Override
