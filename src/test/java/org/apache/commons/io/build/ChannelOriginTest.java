@@ -17,13 +17,19 @@
 package org.apache.commons.io.build;
 
 import static java.nio.file.StandardOpenOption.READ;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
+import java.io.Writer;
+import java.nio.ByteBuffer;
 import java.nio.channels.Channel;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.WritableByteChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.charset.UnmappableCharacterException;
 import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
@@ -34,10 +40,12 @@ import java.util.Collections;
 import java.util.HashSet;
 
 import org.apache.commons.io.build.AbstractOrigin.ChannelOrigin;
+import org.apache.commons.io.channels.FilterWritableByteChannel;
 import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ChannelOriginTest extends AbstractOriginTest<Channel, ChannelOrigin> {
     @Override
@@ -81,6 +89,38 @@ class ChannelOriginTest extends AbstractOriginTest<Channel, ChannelOrigin> {
     @EnumSource(StandardOpenOption.class)
     void testGetRandomAccessFile(final OpenOption openOption) {
         assertThrows(UnsupportedOperationException.class, () -> super.testGetRandomAccessFile(openOption));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 4 })
+    void testGetWriterPartialWrites(final int maxBytesPerWrite) throws IOException {
+        final WritableByteChannel channel = new FilterWritableByteChannel<WritableByteChannel>(getOriginRw().getChannel(WritableByteChannel.class)) {
+            @Override
+            public int write(final ByteBuffer src) throws IOException {
+                final ByteBuffer chunk = src.slice();
+                chunk.limit(Math.min(chunk.remaining(), maxBytesPerWrite));
+                final int count = super.write(chunk);
+                src.position(src.position() + count);
+                return count;
+            }
+        };
+        final String text = "caf\u00e9";
+        final Path path = tempPath.resolve(FILE_NAME_RW);
+        try (Writer writer = new ChannelOrigin(channel).getWriter(StandardCharsets.UTF_8)) {
+            writer.write(text);
+            writer.flush();
+            assertArrayEquals(text.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(path));
+            writer.write(text);
+        }
+        assertFalse(channel.isOpen());
+        assertArrayEquals((text + text).getBytes(StandardCharsets.UTF_8), Files.readAllBytes(path));
+    }
+
+    @Test
+    void testGetWriterUnmappableCharacter() throws IOException {
+        try (Writer writer = getOriginRw().getWriter(StandardCharsets.US_ASCII)) {
+            assertThrows(UnmappableCharacterException.class, () -> writer.write("\u00e9"));
+        }
     }
 
     @Test

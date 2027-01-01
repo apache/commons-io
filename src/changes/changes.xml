@@ -195,6 +195,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve the final bytes emitted by the charset encoder in IOUtils.toByteArray(Reader, Charset) and AbstractOrigin.ReaderOrigin.getByteArray().</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Validate AbstractOrigin.getByteArray(long, int) arguments before consuming input, opening a file, or moving a file pointer.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Use the default charset in AbstractOrigin.getCharSequence(Charset) when the charset is null.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Prevent data loss in AbstractOrigin.ChannelOrigin.getWriter() when the channel writes only part of a buffer.</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add IOConsumer.accept(IOConsumer, T) (#846).</action>
       <action type="add" dev="ggregory" due-to="Gary Gregory">Add UnsynchronizedBufferedReader.unwrap() (#850).</action>

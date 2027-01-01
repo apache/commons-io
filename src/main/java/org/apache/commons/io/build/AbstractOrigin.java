@@ -544,7 +544,8 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
         @Override
         public Writer getWriter(final Charset charset, final OpenOption... options) throws IOException {
-            return Channels.newWriter(getChannel(WritableByteChannel.class, options), Charsets.toCharset(charset).newEncoder(), -1);
+            // Channels.newWriter() can discard unwritten bytes after a partial channel write.
+            return new OutputStreamWriter(getOutputStream(options), Charsets.toCharset(charset).newEncoder());
         }
 
         /**
