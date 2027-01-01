@@ -48,6 +48,8 @@ import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.build.AbstractOrigin.AbstractRandomAccessFileOrigin;
 import org.apache.commons.io.function.IOFunction;
+import org.apache.commons.io.output.ByteArrayOutputStream;
+import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -108,6 +110,23 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
             assertEquals(buffer.position() - position, count);
         }
         assertEquals(RO_LENGTH, buffer.position());
+    }
+
+    private void checkWriter(final Charset charset) throws IOException {
+        final Charset expectedCharset = charset != null ? charset : Charset.defaultCharset();
+        final String text = expectedCharset.newEncoder().canEncode('\u00e9') ? "caf\u00e9" : "cafe";
+        try (Writer writer = getOriginRw().getWriter(charset)) {
+            writer.write(text);
+        }
+        final byte[] expected = text.getBytes(expectedCharset);
+        final T target = getOriginRw().get();
+        if (target instanceof ByteArrayOutputStream) {
+            assertArrayEquals(expected, ((ByteArrayOutputStream) target).toByteArray());
+        } else {
+            final Path path = tempPath.resolve(FILE_NAME_RW);
+            assertArrayEquals(expected, Files.readAllBytes(path));
+            Files.write(path, ArrayUtils.EMPTY_BYTE_ARRAY);
+        }
     }
 
     @AfterEach
@@ -210,8 +229,11 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
     @Test
     void testGetOutputStream() throws IOException {
         try (OutputStream output = getOriginRw().getOutputStream()) {
-            assertNotNull(output);
+            output.write(1);
+            output.write(new byte[] { 0, -1 });
+            output.write(2);
         }
+        assertArrayEquals(new byte[] { 1, 0, -1, 2 }, Files.readAllBytes(tempPath.resolve(FILE_NAME_RW)));
     }
 
     @Test
@@ -333,13 +355,12 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
 
     @Test
     void testGetWriter() throws IOException {
-        try (Writer writer = getOriginRw().getWriter(Charset.defaultCharset())) {
-            assertNotNull(writer);
-        }
+        final Charset defaultCharset = Charset.defaultCharset();
+        checkWriter(defaultCharset);
         setOriginRw(newOriginRw());
-        try (Writer writer = getOriginRw().getWriter(null)) {
-            assertNotNull(writer);
-        }
+        checkWriter(null);
+        setOriginRw(newOriginRw());
+        checkWriter(defaultCharset.equals(StandardCharsets.UTF_16LE) ? StandardCharsets.UTF_8 : StandardCharsets.UTF_16LE);
     }
 
     @Test
