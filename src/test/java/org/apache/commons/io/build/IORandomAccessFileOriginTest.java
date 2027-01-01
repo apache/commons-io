@@ -27,6 +27,7 @@ import org.apache.commons.io.build.AbstractOrigin.IORandomAccessFileOrigin;
 /**
  * Tests {@link IORandomAccessFileOrigin}.
  *
+ * @see IORandomAccessFile
  * @see RandomAccessFile
  */
 class IORandomAccessFileOriginTest extends AbstractRandomAccessFileOriginTest<IORandomAccessFile, IORandomAccessFileOrigin> {

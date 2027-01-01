@@ -153,7 +153,6 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
 
     @Override
     protected void resetOriginRw() throws IOException {
-        // Reset the file
         final Path rwPath = tempPath.resolve(FILE_NAME_RW);
         Files.write(rwPath, ArrayUtils.EMPTY_BYTE_ARRAY, StandardOpenOption.CREATE);
     }

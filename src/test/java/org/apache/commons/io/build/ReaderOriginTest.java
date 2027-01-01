@@ -38,8 +38,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 /**
  * Tests {@link ReaderOrigin}.
  *
- * A ReaderOrigin can convert into some of the other aspects.
- *
  * @see Reader
  */
 class ReaderOriginTest extends AbstractOriginTest<Reader, ReaderOrigin> {
@@ -83,28 +81,24 @@ class ReaderOriginTest extends AbstractOriginTest<Reader, ReaderOrigin> {
     @Override
     @Test
     void testGetFile() {
-        // Cannot convert a Reader to a File.
         assertThrows(UnsupportedOperationException.class, super::testGetFile);
     }
 
     @Override
     @Test
     void testGetOutputStream() {
-        // Cannot convert a Reader to an OutputStream.
         assertThrows(UnsupportedOperationException.class, super::testGetOutputStream);
     }
 
     @Override
     @Test
     void testGetPath() {
-        // Cannot convert a Reader to a Path.
         assertThrows(UnsupportedOperationException.class, super::testGetPath);
     }
 
     @Override
     @Test
     void testGetRandomAccessFile() {
-        // Cannot convert a RandomAccessFile to a File.
         assertThrows(UnsupportedOperationException.class, super::testGetRandomAccessFile);
     }
 
@@ -112,21 +106,18 @@ class ReaderOriginTest extends AbstractOriginTest<Reader, ReaderOrigin> {
     @ParameterizedTest
     @EnumSource(StandardOpenOption.class)
     void testGetRandomAccessFile(final OpenOption openOption) {
-        // Cannot convert a RandomAccessFile to a File.
         assertThrows(UnsupportedOperationException.class, () -> super.testGetRandomAccessFile(openOption));
     }
 
     @Override
     @Test
     void testGetWritableByteChannel() throws IOException {
-        // Cannot convert a InputStream to a WritableByteChannel.
         assertThrows(UnsupportedOperationException.class, super::testGetWritableByteChannel);
     }
 
     @Override
     @Test
     void testGetWriter() {
-        // Cannot convert a Reader to a Writer.
         assertThrows(UnsupportedOperationException.class, super::testGetWriter);
     }
 

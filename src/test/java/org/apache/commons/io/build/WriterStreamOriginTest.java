@@ -36,8 +36,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 /**
  * Tests {@link WriterOrigin}.
  *
- * A WriterOrigin can convert into some of the other aspects.
- *
  * @see Writer
  */
 class WriterStreamOriginTest extends AbstractOriginTest<Writer, WriterOrigin> {
@@ -55,35 +53,30 @@ class WriterStreamOriginTest extends AbstractOriginTest<Writer, WriterOrigin> {
     @Override
     @Test
     void testGetByteArray() {
-        // Cannot convert a Writer to a byte[].
         assertThrows(UnsupportedOperationException.class, super::testGetByteArray);
     }
 
     @Override
     @Test
     void testGetByteArrayAt_0_0() {
-        // Cannot convert a OutputStream to a byte[].
         assertThrows(UnsupportedOperationException.class, super::testGetByteArrayAt_0_0);
     }
 
     @Override
     @Test
     void testGetByteArrayAt_0_1() {
-        // Cannot convert a OutputStream to a byte[].
         assertThrows(UnsupportedOperationException.class, super::testGetByteArrayAt_0_1);
     }
 
     @Override
     @Test
     void testGetByteArrayAt_1_1() {
-        // Cannot convert a OutputStream to a byte[].
         assertThrows(UnsupportedOperationException.class, super::testGetByteArrayAt_1_1);
     }
 
     @Override
     @Test
     void testGetCharSequence() {
-        // Cannot convert a Writer to a CharSequence.
         assertThrows(UnsupportedOperationException.class, super::testGetCharSequence);
     }
 
@@ -96,14 +89,12 @@ class WriterStreamOriginTest extends AbstractOriginTest<Writer, WriterOrigin> {
     @Override
     @Test
     void testGetFile() {
-        // Cannot convert a Writer to a File.
         assertThrows(UnsupportedOperationException.class, super::testGetFile);
     }
 
     @Override
     @Test
     void testGetInputStream() {
-        // Cannot convert a Writer to an InputStream.
         assertThrows(UnsupportedOperationException.class, super::testGetInputStream);
     }
 
@@ -121,14 +112,12 @@ class WriterStreamOriginTest extends AbstractOriginTest<Writer, WriterOrigin> {
     @Override
     @Test
     void testGetPath() {
-        // Cannot convert a Writer to a Path.
         assertThrows(UnsupportedOperationException.class, super::testGetPath);
     }
 
     @Override
     @Test
     void testGetRandomAccessFile() {
-        // Cannot convert a RandomAccessFile to a File.
         assertThrows(UnsupportedOperationException.class, super::testGetRandomAccessFile);
     }
 
@@ -136,21 +125,18 @@ class WriterStreamOriginTest extends AbstractOriginTest<Writer, WriterOrigin> {
     @ParameterizedTest
     @EnumSource(StandardOpenOption.class)
     void testGetRandomAccessFile(final OpenOption openOption) {
-        // Cannot convert a RandomAccessFile to a File.
         assertThrows(UnsupportedOperationException.class, () -> super.testGetRandomAccessFile(openOption));
     }
 
     @Override
     @Test
     void testGetReadableByteChannel() throws IOException {
-        // Cannot convert a Writer to a ReadableByteChannel.
         assertThrows(UnsupportedOperationException.class, super::testGetReadableByteChannel);
     }
 
     @Override
     @Test
     void testGetReader() {
-        // Cannot convert a Writer to a Reader.
         assertThrows(UnsupportedOperationException.class, super::testGetReader);
     }
 
@@ -164,7 +150,6 @@ class WriterStreamOriginTest extends AbstractOriginTest<Writer, WriterOrigin> {
     @Override
     @Test
     void testSize() {
-        // Cannot convert a Writer to a size.
         assertThrows(UnsupportedOperationException.class, super::testSize);
     }
 

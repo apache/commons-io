@@ -62,14 +62,12 @@ class RandomAccessFileOriginTest extends AbstractRandomAccessFileOriginTest<Rand
     @Override
     @Test
     void testGetFile() {
-        // Cannot convert a Writer to a File.
         assertThrows(UnsupportedOperationException.class, super::testGetFile);
     }
 
     @Override
     @Test
     void testGetPath() {
-        // Cannot convert a Writer to a Path.
         assertThrows(UnsupportedOperationException.class, super::testGetPath);
     }
 

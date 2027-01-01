@@ -37,8 +37,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Tests {@link RandomAccessFileOrigin} and {@link IORandomAccessFileOrigin}.
  *
- * @param <T> The type of instances to build.
- * @param <B> The type of builder subclass.
+ * @param <T> The type of the wrapped random access file.
+ * @param <B> The concrete origin subclass.
  * @see RandomAccessFile
  * @see IORandomAccessFile
  */
@@ -47,7 +47,6 @@ public abstract class AbstractRandomAccessFileOriginTest<T extends RandomAccessF
 
     @Override
     protected void resetOriginRw() throws IOException {
-        // Reset the file
         final Path rwPath = tempPath.resolve(FILE_NAME_RW);
         Files.write(rwPath, ArrayUtils.EMPTY_BYTE_ARRAY, StandardOpenOption.CREATE);
     }

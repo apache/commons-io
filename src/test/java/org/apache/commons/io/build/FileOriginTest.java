@@ -31,8 +31,6 @@ import org.junit.jupiter.api.Test;
 /**
  * Tests {@link FileOrigin}.
  *
- * A FileOrigin can convert into all other aspects.
- *
  * @see File
  */
 class FileOriginTest extends AbstractOriginTest<File, FileOrigin> {
@@ -49,7 +47,6 @@ class FileOriginTest extends AbstractOriginTest<File, FileOrigin> {
 
     @Override
     protected void resetOriginRw() throws IOException {
-        // Reset the file
         final Path rwPath = tempPath.resolve(FILE_NAME_RW);
         Files.write(rwPath, ArrayUtils.EMPTY_BYTE_ARRAY, StandardOpenOption.CREATE);
     }

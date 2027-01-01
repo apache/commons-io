@@ -36,8 +36,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 /**
  * Tests {@link CharSequenceOrigin}.
  *
- * A CharSequenceOrigin can convert into some of the other aspects.
- *
  * @see CharSequence
  */
 class CharSequenceOriginTest extends AbstractOriginTest<CharSequence, CharSequenceOrigin> {
@@ -61,28 +59,24 @@ class CharSequenceOriginTest extends AbstractOriginTest<CharSequence, CharSequen
     @Override
     @Test
     void testGetFile() {
-        // Cannot convert a CharSequence to a File.
         assertThrows(UnsupportedOperationException.class, super::testGetFile);
     }
 
     @Override
     @Test
     void testGetOutputStream() {
-        // Cannot convert a CharSequence to an OutputStream.
         assertThrows(UnsupportedOperationException.class, super::testGetOutputStream);
     }
 
     @Override
     @Test
     void testGetPath() {
-        // Cannot convert a CharSequence to a Path.
         assertThrows(UnsupportedOperationException.class, super::testGetPath);
     }
 
     @Override
     @Test
     void testGetRandomAccessFile() {
-        // Cannot convert a RandomAccessFile to a File.
         assertThrows(UnsupportedOperationException.class, super::testGetRandomAccessFile);
     }
 
@@ -90,7 +84,6 @@ class CharSequenceOriginTest extends AbstractOriginTest<CharSequence, CharSequen
     @ParameterizedTest
     @EnumSource(StandardOpenOption.class)
     void testGetRandomAccessFile(final OpenOption openOption) {
-        // Cannot convert a RandomAccessFile to a File.
         assertThrows(UnsupportedOperationException.class, () -> super.testGetRandomAccessFile(openOption));
     }
 
@@ -115,14 +108,12 @@ class CharSequenceOriginTest extends AbstractOriginTest<CharSequence, CharSequen
     @Override
     @Test
     void testGetWritableByteChannel() throws IOException {
-        // Cannot convert a CharSequence to a WritableByteChannel.
         assertThrows(UnsupportedOperationException.class, super::testGetWritableByteChannel);
     }
 
     @Override
     @Test
     void testGetWriter() {
-        // Cannot convert a CharSequence to a Writer.
         assertThrows(UnsupportedOperationException.class, super::testGetWriter);
     }
 

@@ -54,7 +54,6 @@ class ChannelOriginTest extends AbstractOriginTest<Channel, ChannelOrigin> {
 
     @Override
     protected void resetOriginRw() throws IOException {
-        // Reset the file
         final Path rwPath = tempPath.resolve(FILE_NAME_RW);
         Files.write(rwPath, ArrayUtils.EMPTY_BYTE_ARRAY, StandardOpenOption.CREATE);
     }
@@ -62,21 +61,18 @@ class ChannelOriginTest extends AbstractOriginTest<Channel, ChannelOrigin> {
     @Override
     @Test
     void testGetFile() {
-        // A FileByteChannel cannot be converted into a File.
         assertThrows(UnsupportedOperationException.class, super::testGetFile);
     }
 
     @Override
     @Test
     void testGetPath() {
-        // A FileByteChannel cannot be converted into a Path.
         assertThrows(UnsupportedOperationException.class, super::testGetPath);
     }
 
     @Override
     @Test
     void testGetRandomAccessFile() {
-        // A FileByteChannel cannot be converted into a RandomAccessFile.
         assertThrows(UnsupportedOperationException.class, super::testGetRandomAccessFile);
     }
 
@@ -84,7 +80,6 @@ class ChannelOriginTest extends AbstractOriginTest<Channel, ChannelOrigin> {
     @ParameterizedTest
     @EnumSource(StandardOpenOption.class)
     void testGetRandomAccessFile(final OpenOption openOption) {
-        // A FileByteChannel cannot be converted into a RandomAccessFile.
         assertThrows(UnsupportedOperationException.class, () -> super.testGetRandomAccessFile(openOption));
     }
 
