@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Closeable;
@@ -45,7 +46,8 @@ import java.util.Objects;
 
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
-import org.apache.commons.io.build.AbstractOrigin.RandomAccessFileOrigin;
+import org.apache.commons.io.build.AbstractOrigin.AbstractRandomAccessFileOrigin;
+import org.apache.commons.io.function.IOFunction;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -79,21 +81,33 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
         setOriginRw(newOriginRw());
     }
 
-    private void checkRead(final ReadableByteChannel channel) throws IOException {
-        final ByteBuffer buffer = ByteBuffer.allocate(RO_LENGTH);
-        int read = channel.read(buffer);
-        assertEquals(RO_LENGTH, read);
-        assertArrayEquals(getFixtureByteArray(), buffer.array());
-        // Channel is at EOF
-        buffer.clear();
-        read = channel.read(buffer);
-        assertEquals(-1, read);
+    private void checkRandomAccessFileAfterClose(final AbstractOrigin<T, B> origin, final OpenOption... options) throws IOException {
+        try (RandomAccessFile file = origin.getRandomAccessFile(options)) {
+            if (origin instanceof AbstractRandomAccessFileOrigin<?, ?>) {
+                assertSame(origin.get(), file);
+                assertFalse(file.getFD().valid());
+            } else {
+                assertTrue(file.getFD().valid());
+            }
+        }
     }
 
-    private void checkWrite(final WritableByteChannel channel) throws IOException {
-        final ByteBuffer buffer = ByteBuffer.wrap(getFixtureByteArray());
-        final int written = channel.write(buffer);
-        assertEquals(RO_LENGTH, written);
+    private void checkRead(final ReadableByteChannel channel) throws IOException {
+        final ByteBuffer buffer = ByteBuffer.allocate(RO_LENGTH);
+        checkTransfer(buffer, channel::read);
+        assertArrayEquals(getFixtureByteArray(), buffer.array());
+        buffer.clear();
+        assertEquals(IOUtils.EOF, channel.read(buffer));
+    }
+
+    private void checkTransfer(final ByteBuffer buffer, final IOFunction<ByteBuffer, Integer> transfer) throws IOException {
+        while (buffer.hasRemaining()) {
+            final int position = buffer.position();
+            final int count = transfer.apply(buffer);
+            assertTrue(count > 0, () -> "Expected a positive byte count, got " + count);
+            assertEquals(buffer.position() - position, count);
+        }
+        assertEquals(RO_LENGTH, buffer.position());
     }
 
     @AfterEach
@@ -122,11 +136,6 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
 
     protected AbstractOrigin<T, B> getOriginRw() {
         return Objects.requireNonNull(originRw, "originRw");
-    }
-
-    @SuppressWarnings("resource")
-    private boolean isValid(final RandomAccessFile randomAccessFile) throws IOException {
-        return Objects.requireNonNull(randomAccessFile, "randomAccessFile").getFD().valid();
     }
 
     protected abstract B newOriginRo() throws IOException;
@@ -179,11 +188,10 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
         testGetFile(getOriginRw().getFile(), 0);
     }
 
-    private void testGetFile(final File file, final long expectedLen) throws IOException {
+    private void testGetFile(final File file, final long expectedLen) {
         assertNotNull(file);
-        assertTrue(file.exists(), () -> "File does not exist: " + file);
-        final int length = FileUtils.readFileToByteArray(file).length;
-        assertEquals(length, expectedLen, () -> String.format("File %s, actual length=%,d", file, length));
+        assertTrue(file.isFile(), file::toString);
+        assertEquals(expectedLen, file.length(), file::toString);
     }
 
     @Test
@@ -210,69 +218,32 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
 
     private void testGetPath(final Path path, final long expectedLen) throws IOException {
         assertNotNull(path);
-        assertTrue(Files.exists(path));
-        final int length = Files.readAllBytes(path).length;
-        assertEquals(length, expectedLen, () -> String.format("Path %s, actual length=%,d", path, length));
+        assertTrue(Files.isRegularFile(path), path::toString);
+        assertEquals(expectedLen, Files.size(path), path::toString);
     }
 
     @Test
     void testGetRandomAccessFile() throws IOException {
-        // Default
         try (RandomAccessFile raf = getOriginRo().getRandomAccessFile()) {
-            assertNotNull(raf);
-            assertTrue(isValid(raf));
+            assertTrue(raf.getFD().valid());
         }
-        final boolean isRafOriginRo = getOriginRo() instanceof RandomAccessFileOrigin;
-        final boolean isRafOriginRw = getOriginRw() instanceof RandomAccessFileOrigin;
-        // Same as above, but underlying resource is now closed.
-        try (RandomAccessFile raf = getOriginRo().getRandomAccessFile()) {
-            assertNotNull(raf);
-            assertFalse(isRafOriginRo && isValid(raf));
-        }
-        // Read
-        try (RandomAccessFile raf = getOriginRo().getRandomAccessFile(StandardOpenOption.READ)) {
-            assertNotNull(raf);
-            assertFalse(isRafOriginRo && isValid(raf));
-        }
-        // Write, first access
+        checkRandomAccessFileAfterClose(getOriginRo());
+        checkRandomAccessFileAfterClose(getOriginRo(), StandardOpenOption.READ);
+
         try (RandomAccessFile raf = getOriginRw().getRandomAccessFile(StandardOpenOption.WRITE)) {
-            assertNotNull(raf);
-            if (isRafOriginRw || getOriginRw().getFile() != null) {
-                assertTrue(isValid(raf), () -> getOriginRw().toString());
-            } else {
-                // Can't get there from here.
-                assertFalse(isValid(raf), () -> getOriginRw().toString());
-            }
+            assertTrue(raf.getFD().valid());
+            raf.write(1);
         }
-        // Read, Write, underlying resource is now closed.
-        try (RandomAccessFile raf = getOriginRw().getRandomAccessFile(StandardOpenOption.READ, StandardOpenOption.WRITE)) {
-            assertNotNull(raf);
-            assertFalse(isRafOriginRw && isValid(raf));
-        }
+        checkRandomAccessFileAfterClose(getOriginRw(), StandardOpenOption.READ, StandardOpenOption.WRITE);
     }
 
     @ParameterizedTest
     @EnumSource(StandardOpenOption.class)
     void testGetRandomAccessFile(final OpenOption openOption) throws IOException {
-        // Default
-        try (RandomAccessFile raf = getOriginRw().getRandomAccessFile()) {
-            assertNotNull(raf);
-            assertTrue(isValid(raf));
-        }
-        // Same as above, but underlying resource is now closed.
-        final boolean isRafOrigin = getOriginRw() instanceof RandomAccessFileOrigin;
-        try (RandomAccessFile raf = getOriginRw().getRandomAccessFile()) {
-            assertNotNull(raf);
-            assertFalse(isRafOrigin && isValid(raf));
-        }
         try (RandomAccessFile raf = getOriginRw().getRandomAccessFile(openOption)) {
-            assertNotNull(raf);
-            assertFalse(isRafOrigin && isValid(raf));
+            assertTrue(raf.getFD().valid());
         }
-        try (RandomAccessFile raf = getOriginRw().getRandomAccessFile(openOption)) {
-            assertNotNull(raf);
-            assertFalse(isRafOrigin && isValid(raf));
-        }
+        checkRandomAccessFileAfterClose(getOriginRw(), openOption);
     }
 
     @Test
@@ -320,7 +291,7 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
                 assertEquals(0, seekable.position());
                 assertEquals(0, seekable.size());
             }
-            checkWrite(channel);
+            checkTransfer(ByteBuffer.wrap(getFixtureByteArray()), channel::write);
             if (seekable != null) {
                 assertEquals(RO_LENGTH, seekable.position());
                 assertEquals(RO_LENGTH, seekable.size());
