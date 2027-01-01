@@ -18,7 +18,6 @@ package org.apache.commons.io.build;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.BufferedInputStream;
@@ -30,7 +29,6 @@ import java.io.Reader;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.ByteBuffer;
-import java.nio.channels.Channel;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -40,11 +38,11 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
-import java.util.function.Supplier;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.build.AbstractOrigin.URIOrigin;
 import org.apache.commons.io.build.AbstractOrigin.URIOrigin.URIOpenOption;
+import org.apache.commons.io.function.IOBiConsumer;
 import org.apache.commons.io.input.BrokenInputStream;
 import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Test;
@@ -54,9 +52,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import com.sun.net.httpserver.HttpServer;
 
 /**
- * Tests {@link URIOrigin}.
- *
- * A URIOrigin can convert into all other aspects.
+ * Tests {@link URIOrigin} with file, HTTP, and HTTPS URIs.
  *
  * @see URI
  */
@@ -69,11 +65,12 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
             .get();
     // @formatter:on
 
-    static String[] fixtures() {
-        return new String[] { "http://1.1.1.1", // IP
-                "http://google.com", // HTTP
-                "https://apache.org" // HTTPS
-        };
+    private static void assertChannelContent(final byte[] expected, final ReadableByteChannel channel) throws IOException {
+        final ByteBuffer buffer = ByteBuffer.allocate(expected.length);
+        IOUtils.readFully(channel, buffer);
+        assertArrayEquals(expected, buffer.array());
+        buffer.clear();
+        assertEquals(-1, channel.read(buffer));
     }
 
     static URI[] httpUris() {
@@ -87,17 +84,6 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
                 return input;
             }
         };
-    }
-
-    private void checkRead(final Channel in, final Supplier<String> message) throws IOException {
-        if (in instanceof ReadableByteChannel) {
-            final ReadableByteChannel rbc = (ReadableByteChannel) in;
-            assertNotEquals(-1, rbc.read(ByteBuffer.allocate(1)), message);
-        }
-    }
-
-    private void checkRead(final InputStream in) throws IOException {
-        assertNotEquals(-1, in.read());
     }
 
     @Override
@@ -144,11 +130,19 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
     }
 
     @Test
-    void testGetChannelFileURI() throws Exception {
-        final AbstractOrigin.URIOrigin origin = getOriginRo().asThis();
-        try (Channel in = origin.getChannel()) {
-            checkRead(in, origin::toString);
+    void testGetChannelFileURI() throws IOException {
+        try (ReadableByteChannel channel = getOriginRo().getChannel(ReadableByteChannel.class)) {
+            assertChannelContent(getFixtureByteArray(), channel);
         }
+    }
+
+    @Test
+    void testGetChannelHttp() throws IOException {
+        withHttpOrigin((origin, bytes) -> {
+            try (ReadableByteChannel channel = origin.getChannel(ReadableByteChannel.class, URI_OPEN_OPTION)) {
+                assertChannelContent(bytes, channel);
+            }
+        });
     }
 
     @ParameterizedTest
@@ -160,53 +154,32 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
         }
     }
 
-    @ParameterizedTest
-    @MethodSource("fixtures")
-    void testGetInputStrea(final String uri) throws Exception {
-        final AbstractOrigin.URIOrigin origin = new AbstractOrigin.URIOrigin(new URI(uri));
-        try (Channel in = origin.getChannel(URI_OPEN_OPTION)) {
-            checkRead(in, uri::toString);
+    @Test
+    void testGetInputStreamFileURI() throws IOException {
+        try (InputStream input = getOriginRo().getInputStream(StandardOpenOption.READ)) {
+            assertArrayEquals(getFixtureByteArray(), IOUtils.toByteArray(input));
         }
     }
 
-    @ParameterizedTest
-    @MethodSource("fixtures")
-    void testGetInputStream(final String uri) throws Exception {
-        final AbstractOrigin.URIOrigin origin = new AbstractOrigin.URIOrigin(new URI(uri));
-        try (InputStream in = origin.getInputStream(URI_OPEN_OPTION)) {
-            checkRead(in);
-        }
-    }
     @Test
-    void testGetInputStreamFileURI() throws Exception {
-        final AbstractOrigin.URIOrigin origin = getOriginRo().asThis();
-        try (InputStream in = origin.getInputStream()) {
-            checkRead(in);
-        }
+    void testGetInputStreamHttp() throws IOException {
+        withHttpOrigin((origin, bytes) -> {
+            try (InputStream input = origin.getInputStream(URI_OPEN_OPTION)) {
+                assertArrayEquals(bytes, IOUtils.toByteArray(input));
+            }
+        });
     }
 
     @Test
     void testGetInputStreamHttpWithoutTimeouts() throws IOException {
-        final byte[] bytes = getFixtureByteArray();
-        final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/", exchange -> {
-            exchange.sendResponseHeaders(200, bytes.length);
-            try (OutputStream output = exchange.getResponseBody()) {
-                output.write(bytes);
-            }
-        });
-        server.start();
-        try {
-            final URIOrigin origin = new URIOrigin(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/"));
+        withHttpOrigin((origin, bytes) -> {
             try (InputStream input = origin.getInputStream((OpenOption[]) null)) {
                 assertArrayEquals(bytes, IOUtils.toByteArray(input));
             }
             try (InputStream input = origin.getInputStream(StandardOpenOption.READ, URIOpenOption.builder().get())) {
                 assertArrayEquals(bytes, IOUtils.toByteArray(input));
             }
-        } finally {
-            server.stop(0);
-        }
+        });
     }
 
     @ParameterizedTest
@@ -235,5 +208,28 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
     void testURIOpenOptionToString() {
         final URIOpenOption option = URIOpenOption.builder().setConnectTimeout(Duration.ofSeconds(1)).setReadTimeout(Duration.ofSeconds(2)).get();
         assertEquals("URIOpenOption [connectTimeout=PT1S, readTimeout=PT2S]", option.toString());
+    }
+
+    /**
+     * Runs a test with a local HTTP origin and its expected response body.
+     *
+     * @param test The test to run.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void withHttpOrigin(final IOBiConsumer<URIOrigin, byte[]> test) throws IOException {
+        final byte[] bytes = getFixtureByteArray();
+        final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream output = exchange.getResponseBody()) {
+                output.write(bytes);
+            }
+        });
+        server.start();
+        try {
+            test.accept(new URIOrigin(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/")), bytes);
+        } finally {
+            server.stop(0);
+        }
     }
 }
