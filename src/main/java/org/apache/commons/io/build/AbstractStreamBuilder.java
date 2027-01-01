@@ -36,9 +36,10 @@ import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.file.PathUtils;
 
 /**
- * Abstracts <em>building</em> a typed instance of type {@code T} where {@code T} is unbounded. This class contains various properties like a buffer size,
- * buffer size checker, a buffer size default, buffer size maximum, Charset, Charset default, default size checker, and open options. A subclass may use all,
- * some, or none of these properties in building instances of {@code T}.
+ * Provides common settings for building instances of type {@code T}.
+ * <p>
+ * Subclasses can use any combination of the origin, buffer size, charset, and open options when building an instance of {@code T}.
+ * </p>
  *
  * @param <T> The type of instances to build.
  * @param <B> The type of builder subclass.
@@ -66,19 +67,19 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     private int bufferSizeMax = DEFAULT_MAX_VALUE;
 
     /**
-     * The Charset, defaults to {@link Charset#defaultCharset()}.
+     * The current charset, initially {@link Charset#defaultCharset()}.
      */
     private Charset charset = Charset.defaultCharset();
 
     /**
-     * The Charset, defaults to {@link Charset#defaultCharset()}.
+     * The builder's default charset, initially {@link Charset#defaultCharset()}.
      */
     private Charset charsetDefault = Charset.defaultCharset();
 
     private OpenOption[] openOptions = DEFAULT_OPEN_OPTIONS;
 
     /**
-     * The default checking behavior for a buffer size request. Throws a {@link IllegalArgumentException} by default.
+     * The default checker rejects buffer sizes greater than the configured maximum.
      */
     private final IntUnaryOperator defaultSizeChecker = size -> {
         if (size > bufferSizeMax) {
@@ -88,7 +89,7 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     };
 
     /**
-     * The checking behavior for a buffer size request.
+     * The function that checks and may adjust a requested buffer size.
      */
     private IntUnaryOperator bufferSizeChecker = defaultSizeChecker;
 
@@ -100,10 +101,11 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     }
 
     /**
-     * Applies the buffer size request.
+     * Applies the configured checker to the requested buffer size.
      *
-     * @param size The size request.
-     * @return The size to use, usually the input, or can throw an unchecked exception, like {@link IllegalArgumentException}.
+     * @param size The requested buffer size.
+     * @return The size returned by the checker.
+     * @throws IllegalArgumentException if the default checker is in use and the size exceeds the configured maximum.
      */
     private int checkBufferSize(final int size) {
         return bufferSizeChecker.applyAsInt(size);
@@ -134,178 +136,191 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
      * @throws IllegalStateException         if the {@code origin} is {@code null}.
      * @throws UnsupportedOperationException if the origin cannot be converted to a byte array.
      * @throws IOException                   if an I/O error occurs.
-     * @see AbstractOrigin#getByteArray()
      * @since 2.22.0
+     * @see AbstractOrigin#getByteArray()
      */
     public byte[] getByteArray() throws IOException {
         return checkOrigin().getByteArray();
     }
 
     /**
-     * Gets a Channel from the origin with OpenOption[].
+     * Gets a channel of the requested type from the origin using the configured open options.
      *
-     * @param channelType The channel type, not null.
-     * @return A channel of the specified type.
      * @param <C>         The channel type.
+     * @param channelType The requested channel type, such as {@link ReadableByteChannel}.
+     * @return A channel of the specified type.
      * @throws IllegalStateException         if the {@code origin} is {@code null}.
-     * @throws UnsupportedOperationException if the origin cannot be converted to a {@link ReadableByteChannel}.
+     * @throws NullPointerException          if {@code channelType} is {@code null}.
+     * @throws UnsupportedOperationException if the origin cannot provide a channel of the requested type.
      * @throws IOException                   if an I/O error occurs.
-     * @see AbstractOrigin#getChannel
-     * @see #getOpenOptions()
      * @since 2.21.0
+     * @see AbstractOrigin#getChannel(Class, OpenOption...)
+     * @see #getOpenOptions()
      */
     public <C extends Channel> C getChannel(final Class<C> channelType) throws IOException {
         return checkOrigin().getChannel(channelType, getOpenOptions());
     }
 
     /**
-     * Gets a CharSequence from the origin with a Charset.
+     * Gets a character sequence from the origin, using the configured charset to decode bytes if needed.
      *
-     * @return An input stream.
+     * @return A character sequence.
      * @throws IllegalStateException         if the {@code origin} is {@code null}.
-     * @throws UnsupportedOperationException if the origin cannot be converted to a CharSequence.
+     * @throws UnsupportedOperationException if the origin cannot be converted to a {@link CharSequence}.
      * @throws IOException                   if an I/O error occurs.
-     * @see AbstractOrigin#getCharSequence(Charset)
      * @since 2.13.0
+     * @see AbstractOrigin#getCharSequence(Charset)
+     * @see #getCharset()
      */
     public CharSequence getCharSequence() throws IOException {
         return checkOrigin().getCharSequence(getCharset());
     }
 
     /**
-     * Gets the Charset, defaults to {@link Charset#defaultCharset()}.
+     * Gets the current charset, initially {@link Charset#defaultCharset()}.
      *
-     * @return The Charset, defaults to {@link Charset#defaultCharset()}.
+     * @return The current charset.
      */
     public Charset getCharset() {
         return charset;
     }
 
     /**
-     * Gets the Charset default, defaults to {@link Charset#defaultCharset()}.
+     * Gets the builder's default charset, initially {@link Charset#defaultCharset()}.
      *
-     * @return The Charset default, defaults to {@link Charset#defaultCharset()}.
+     * @return The charset used when either {@code setCharset} overload receives {@code null}.
      */
     public Charset getCharsetDefault() {
         return charsetDefault;
     }
 
     /**
-     * Gets a File from the origin.
+     * Gets a file from the origin.
      *
-     * @return A File.
+     * @return A file.
      * @throws IllegalStateException         if the {@code origin} is {@code null}.
      * @throws UnsupportedOperationException if the origin cannot be converted to a {@link File}.
-     * @see AbstractOrigin#getPath()
      * @since 2.18.0
+     * @see AbstractOrigin#getFile()
      */
     public File getFile() {
         return checkOrigin().getFile();
     }
 
     /**
-     * Gets an InputStream from the origin with OpenOption[].
+     * Gets an input stream from the origin using the configured open options.
      *
      * @return An input stream.
      * @throws IllegalStateException         if the {@code origin} is {@code null}.
      * @throws UnsupportedOperationException if the origin cannot be converted to an {@link InputStream}.
      * @throws IOException                   if an I/O error occurs.
+     * @since 2.13.0
      * @see AbstractOrigin#getInputStream(OpenOption...)
      * @see #getOpenOptions()
-     * @since 2.13.0
      */
     public InputStream getInputStream() throws IOException {
         return checkOrigin().getInputStream(getOpenOptions());
     }
 
     /**
-     * Gets the OpenOption array.
+     * Gets the configured open options, initially an empty array.
+     * <p>
+     * Changes to the returned array affect this builder.
+     * </p>
      *
-     * @return The OpenOption array, this is not a defensive copy, modify at your own risk.
+     * @return The builder's open options array.
+     * @since 2.13.0
+     * @see #setOpenOptions(OpenOption...)
      */
     public OpenOption[] getOpenOptions() {
         return openOptions;
     }
 
     /**
-     * Gets an OutputStream from the origin with OpenOption[].
+     * Gets an output stream from the origin using the configured open options.
      *
-     * @return An OutputStream.
+     * @return An output stream.
      * @throws IllegalStateException         if the {@code origin} is {@code null}.
      * @throws UnsupportedOperationException if the origin cannot be converted to an {@link OutputStream}.
      * @throws IOException                   if an I/O error occurs.
+     * @since 2.13.0
      * @see AbstractOrigin#getOutputStream(OpenOption...)
      * @see #getOpenOptions()
-     * @since 2.13.0
      */
     public OutputStream getOutputStream() throws IOException {
         return checkOrigin().getOutputStream(getOpenOptions());
     }
 
     /**
-     * Gets a Path from the origin.
+     * Gets a path from the origin.
      *
-     * @return A Path.
+     * @return A path.
      * @throws IllegalStateException         if the {@code origin} is {@code null}.
      * @throws UnsupportedOperationException if the origin cannot be converted to a {@link Path}.
-     * @see AbstractOrigin#getPath()
      * @since 2.13.0
+     * @see AbstractOrigin#getPath()
      */
     public Path getPath() {
         return checkOrigin().getPath();
     }
 
     /**
-     * Gets a RandomAccessFile from the origin.
+     * Gets a random access file from the origin using the configured open options.
      *
-     * @return A RandomAccessFile.
+     * @return A random access file.
      * @throws IllegalStateException         if the {@code origin} is {@code null}.
      * @throws UnsupportedOperationException if the origin cannot be converted to a {@link RandomAccessFile}.
      * @throws IOException                   if an I/O error occurs.
      * @since 2.18.0
+     * @see AbstractOrigin#getRandomAccessFile(OpenOption...)
+     * @see #getOpenOptions()
      */
     public RandomAccessFile getRandomAccessFile() throws IOException {
         return checkOrigin().getRandomAccessFile(getOpenOptions());
     }
 
     /**
-     * Gets a Reader from the origin with a Charset.
+     * Gets a reader from the origin, using the configured charset to decode bytes if needed.
      *
-     * @return A Reader.
+     * @return A reader.
      * @throws IllegalStateException         if the {@code origin} is {@code null}.
      * @throws UnsupportedOperationException if the origin cannot be converted to a {@link Reader}.
      * @throws IOException                   if an I/O error occurs.
+     * @since 2.16.0
      * @see AbstractOrigin#getReader(Charset)
      * @see #getCharset()
-     * @since 2.16.0
      */
     public Reader getReader() throws IOException {
         return checkOrigin().getReader(getCharset());
     }
 
     /**
-     * Gets a Writer from the origin with an OpenOption[].
+     * Gets a writer from the origin using the configured charset and open options.
      *
-     * @return An writer.
+     * @return A writer.
      * @throws IllegalStateException         if the {@code origin} is {@code null}.
      * @throws UnsupportedOperationException if the origin cannot be converted to a {@link Writer}.
      * @throws IOException                   if an I/O error occurs.
-     * @see AbstractOrigin#getOutputStream(OpenOption...)
-     * @see #getOpenOptions()
      * @since 2.13.0
+     * @see AbstractOrigin#getWriter(Charset, OpenOption...)
+     * @see #getCharset()
+     * @see #getOpenOptions()
      */
     public Writer getWriter() throws IOException {
         return checkOrigin().getWriter(getCharset(), getOpenOptions());
     }
 
     /**
-     * Sets the buffer size. Invalid input (bufferSize &lt;= 0) resets the value to its default.
+     * Sets the buffer size.
      * <p>
-     * Subclasses may ignore this setting.
+     * The builder applies the configured checker after resolving the default size. Subclasses may ignore this setting.
      * </p>
      *
-     * @param bufferSize The buffer size, 0 resets to the default from {@link #getBufferSizeDefault()}.
+     * @param bufferSize The requested size. A value of zero or less selects the {@link #getBufferSizeDefault() default size}.
      * @return {@code this} instance.
+     * @throws IllegalArgumentException if the default checker is in use and the size exceeds the configured maximum.
+     * @see #setBufferSizeChecker(IntUnaryOperator)
+     * @see #setBufferSizeMax(int)
      */
     public B setBufferSize(final int bufferSize) {
         this.bufferSize = checkBufferSize(bufferSize > 0 ? bufferSize : bufferSizeDefault);
@@ -318,8 +333,10 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
      * Subclasses may ignore this setting.
      * </p>
      *
-     * @param bufferSize The buffer size, null resets to the default from {@link #getBufferSizeDefault()}.
+     * @param bufferSize The requested size. If it is {@code null} or nonpositive, the builder uses the {@link #getBufferSizeDefault() default size}.
      * @return {@code this} instance.
+     * @throws IllegalArgumentException if the default checker is in use and the size exceeds the configured maximum.
+     * @see #setBufferSize(int)
      */
     public B setBufferSize(final Integer bufferSize) {
         setBufferSize(bufferSize != null ? bufferSize : bufferSizeDefault);
@@ -327,11 +344,17 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     }
 
     /**
-     * Sets the buffer size checker function. Throws a {@link IllegalArgumentException} by default.
+     * Sets the function that checks and may adjust the buffer size.
+     * <p>
+     * When setting either the current or default buffer size, the builder stores the value returned by the checker.
+     * The default checker throws an {@link IllegalArgumentException} if the size exceeds the configured maximum and otherwise returns the size unchanged.
+     * A custom checker replaces the default checker and can apply its own limits.
+     * </p>
      *
-     * @param bufferSizeChecker The buffer size checker function. null resets to the default behavior.
+     * @param bufferSizeChecker The checker, or {@code null} to restore the default checker.
      * @return {@code this} instance.
      * @since 2.14.0
+     * @see #setBufferSizeMax(int)
      */
     public B setBufferSizeChecker(final IntUnaryOperator bufferSizeChecker) {
         this.bufferSizeChecker = bufferSizeChecker != null ? bufferSizeChecker : defaultSizeChecker;
@@ -339,13 +362,16 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     }
 
     /**
-     * Sets the buffer size for subclasses to initialize.
+     * Sets the default buffer size.
      * <p>
-     * Subclasses may ignore this setting.
+     * The builder applies the configured checker to the new default and leaves the current buffer size unchanged.
      * </p>
      *
-     * @param bufferSizeDefault The buffer size, 0 resets to the default {@link IOUtils#DEFAULT_BUFFER_SIZE}.
+     * @param bufferSizeDefault The default size. A value of zero or less selects {@link IOUtils#DEFAULT_BUFFER_SIZE}.
      * @return {@code this} instance.
+     * @throws IllegalArgumentException if the default checker is in use and the size exceeds the configured maximum.
+     * @see #setBufferSize(int)
+     * @see #setBufferSizeChecker(IntUnaryOperator)
      */
     protected B setBufferSizeDefault(final int bufferSizeDefault) {
         this.bufferSizeDefault = checkBufferSize(bufferSizeDefault > 0 ? bufferSizeDefault : IOUtils.DEFAULT_BUFFER_SIZE);
@@ -353,12 +379,15 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     }
 
     /**
-     * The maximum buffer size checked by the buffer size checker. Values less or equal to 0, resets to the int max value. By default, if this value is
-     * exceeded, this methods throws an {@link IllegalArgumentException}.
+     * Sets the maximum buffer size enforced by the default checker.
+     * <p>
+     * Changing the maximum leaves the current and default buffer sizes unchanged. The default checker applies the new limit the next time either size is set.
+     * </p>
      *
-     * @param bufferSizeMax maximum buffer size checked by the buffer size checker.
+     * @param bufferSizeMax The maximum buffer size. A value of zero or less restores the initial maximum of {@link Integer#MAX_VALUE}.
      * @return {@code this} instance.
      * @since 2.14.0
+     * @see #setBufferSizeChecker(IntUnaryOperator)
      */
     public B setBufferSizeMax(final int bufferSizeMax) {
         this.bufferSizeMax = bufferSizeMax > 0 ? bufferSizeMax : DEFAULT_MAX_VALUE;
@@ -366,12 +395,12 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     }
 
     /**
-     * Sets the Charset.
+     * Sets the current charset.
      * <p>
      * Subclasses may ignore this setting.
      * </p>
      *
-     * @param charset The Charset, null resets to the default.
+     * @param charset The charset, or {@code null} to use the builder's {@link #getCharsetDefault() default charset}.
      * @return {@code this} instance.
      */
     public B setCharset(final Charset charset) {
@@ -380,26 +409,31 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     }
 
     /**
-     * Sets the Charset.
+     * Sets the current charset by name.
      * <p>
      * Subclasses may ignore this setting.
      * </p>
      *
-     * @param charset The Charset name, null resets to the default.
+     * @param charset The charset name, or {@code null} to use the builder's {@link #getCharsetDefault() default charset}.
      * @return {@code this} instance.
+     * @throws java.nio.charset.IllegalCharsetNameException if the charset name is invalid.
+     * @throws java.nio.charset.UnsupportedCharsetException if the named charset is unavailable.
+     * @see Charset#forName(String)
      */
     public B setCharset(final String charset) {
         return setCharset(Charsets.toCharset(charset, charsetDefault));
     }
 
     /**
-     * Sets the Charset default for subclasses to initialize.
+     * Sets the builder's default charset.
      * <p>
-     * Subclasses may ignore this setting.
+     * Changing the default leaves the current charset unchanged. Both {@code setCharset} overloads use this default when passed {@code null}.
      * </p>
      *
-     * @param defaultCharset The Charset name, null resets to the default.
+     * @param defaultCharset The default charset, or {@code null} to restore {@link Charset#defaultCharset()}.
      * @return {@code this} instance.
+     * @see #setCharset(Charset)
+     * @see #setCharset(String)
      */
     protected B setCharsetDefault(final Charset defaultCharset) {
         this.charsetDefault = Charsets.toCharset(defaultCharset);
@@ -407,20 +441,20 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     }
 
     /**
-     * Sets the OpenOption array.
+     * Sets the open options passed to the origin.
      * <p>
-     * Normally used with InputStream, OutputStream, and Writer.
-     * </p>
-     * <p>
-     * Subclasses may ignore this setting.
+     * The builder copies the supplied array. Subclasses and origins may ignore these options.
      * </p>
      *
-     * @param openOptions The OpenOption[] name, null resets to the default, a defensive copy is made.
+     * @param openOptions The open options, or a {@code null} array to clear the options.
      * @return {@code this} instance.
      * @since 2.13.0
-     * @see #setInputStream(InputStream)
-     * @see #setOutputStream(OutputStream)
-     * @see #setWriter(Writer)
+     * @see #getOpenOptions()
+     * @see #getChannel(Class)
+     * @see #getInputStream()
+     * @see #getOutputStream()
+     * @see #getRandomAccessFile()
+     * @see #getWriter()
      */
     public B setOpenOptions(final OpenOption... openOptions) {
         this.openOptions = openOptions != null ? openOptions.clone() : DEFAULT_OPEN_OPTIONS;
