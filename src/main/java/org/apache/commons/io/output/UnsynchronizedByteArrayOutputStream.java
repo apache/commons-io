@@ -42,7 +42,7 @@ public final class UnsynchronizedByteArrayOutputStream extends AbstractByteArray
      *
      * <p>
      * The stream stores bytes in memory, so the builder requires no origin.
-     * The initial buffer size defaults to {@value IOUtils#DEFAULT_BUFFER_SIZE} bytes.
+     * The initial buffer size defaults to {@value org.apache.commons.io.IOUtils#DEFAULT_BUFFER_SIZE} bytes.
      * Pass a positive value to {@link #setBufferSize(int)} to change the initial size. Zero or a negative value restores the default.
      * </p>
      * <pre>{@code
@@ -129,14 +129,13 @@ public final class UnsynchronizedByteArrayOutputStream extends AbstractByteArray
     }
 
     /**
-     * Constructs a new byte array output stream with an initial capacity of {@value AbstractByteArrayOutputStream#DEFAULT_SIZE} bytes.
+     * Constructs a new byte array output stream with an initial capacity of 1024 bytes.
      *
      * <p>
      * The stream allocates additional buffers as needed.
      * </p>
      *
-     * @deprecated Use {@link #builder()} and {@link Builder#get()}. To preserve the initial capacity, pass
-     *             {@value AbstractByteArrayOutputStream#DEFAULT_SIZE} to {@link Builder#setBufferSize(int)}.
+     * @deprecated Use {@link #builder()} and {@link Builder#get()}. To preserve the initial capacity, pass 1024 to {@link Builder#setBufferSize(int)}.
      */
     @Deprecated
     public UnsynchronizedByteArrayOutputStream() {
@@ -150,7 +149,7 @@ public final class UnsynchronizedByteArrayOutputStream extends AbstractByteArray
     /**
      * Constructs a new byte array output stream with the specified initial capacity.
      *
-     * @param size The initial capacity in bytes. Zero selects {@value AbstractByteArrayOutputStream#DEFAULT_SIZE} bytes.
+     * @param size The initial capacity in bytes. Zero selects 1024 bytes.
      * @throws IllegalArgumentException if {@code size} is negative.
      * @deprecated Use {@link #builder()}, {@link Builder#setBufferSize(int)}, and {@link Builder#get()}. This constructor will be private in 3.0.0.
      */
