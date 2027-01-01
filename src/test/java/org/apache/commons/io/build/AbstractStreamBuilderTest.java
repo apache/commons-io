@@ -345,11 +345,14 @@ class AbstractStreamBuilderTest {
         assertEquals(1, builder.setOpenOptions(StandardOpenOption.READ).getOpenOptions().length);
         final OpenOption[] options = { StandardOpenOption.READ, StandardOpenOption.WRITE };
         assertArrayEquals(options, builder.setOpenOptions(options).getOpenOptions());
-        // Check that the builder makes a defensive copy of the array.
+        // Check that setOpenOptions() copies the supplied array.
         options[0] = null;
         options[1] = null;
         assertEquals(StandardOpenOption.READ, builder.getOpenOptions()[0]);
         assertEquals(StandardOpenOption.WRITE, builder.getOpenOptions()[1]);
+        // Check that changes to the array returned by getOpenOptions() affect the builder.
+        builder.getOpenOptions()[0] = StandardOpenOption.CREATE;
+        assertArrayEquals(new OpenOption[] { StandardOpenOption.CREATE, StandardOpenOption.WRITE }, builder.getOpenOptions());
     }
 
     @Test
