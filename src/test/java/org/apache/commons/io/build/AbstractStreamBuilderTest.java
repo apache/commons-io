@@ -26,8 +26,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.RandomAccessFile;
+import java.io.Reader;
+import java.io.Writer;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.channels.ReadableByteChannel;
@@ -43,10 +47,12 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.stream.Stream;
 
+import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.function.IOConsumer;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.RandomUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -142,6 +148,23 @@ class AbstractStreamBuilderTest {
         assertNotNull(builder.getByteArray());
     }
 
+    @Test
+    void testGetCharSequenceAndReader() throws IOException {
+        final String text = "caf\u00e9";
+        final Builder builder = builder().setByteArray(text.getBytes(OTHER_CHARSET)).setCharset(OTHER_CHARSET.name());
+        assertEquals(text, builder.getCharSequence().toString());
+        try (Reader reader = builder.getReader()) {
+            assertEquals(text, IOUtils.toString(reader));
+        }
+    }
+
+    @Test
+    void testGetFileAndPath() {
+        final Path path = Paths.get(AbstractOriginTest.FILE_NAME_RO);
+        assertEquals(path.toFile(), builder().setPath(path).getFile());
+        assertEquals(path, builder().setFile(path.toFile()).getPath());
+    }
+
     /**
      * Tests various ways to obtain a {@link InputStream}.
      *
@@ -155,6 +178,59 @@ class AbstractStreamBuilderTest {
         try (InputStream inputStream = builder.getInputStream()) {
             assertNotNull(inputStream);
         }
+    }
+
+    @Test
+    void testGetOutputStream(@TempDir final Path tempDir) throws IOException {
+        final Path path = Files.write(tempDir.resolve("output.bin"), new byte[] { 1 });
+        try (OutputStream output = builder().setPath(path).setOpenOptions(StandardOpenOption.APPEND).getOutputStream()) {
+            output.write(2);
+        }
+        assertArrayEquals(new byte[] { 1, 2 }, Files.readAllBytes(path));
+    }
+
+    @Test
+    void testGetRandomAccessFile(@TempDir final Path tempDir) throws IOException {
+        final Path path = tempDir.resolve("output.bin");
+        try (RandomAccessFile file = builder().setPath(path).setOpenOptions(StandardOpenOption.WRITE).getRandomAccessFile()) {
+            file.write(1);
+        }
+        assertArrayEquals(new byte[] { 1 }, Files.readAllBytes(path));
+    }
+
+    @Test
+    void testGetWriter(@TempDir final Path tempDir) throws IOException {
+        final Path path = Files.write(tempDir.resolve("output.txt"), "caf".getBytes(OTHER_CHARSET));
+        try (Writer writer = builder().setPath(path).setCharset(OTHER_CHARSET).setOpenOptions(StandardOpenOption.APPEND).getWriter()) {
+            writer.write('\u00e9');
+        }
+        assertArrayEquals("caf\u00e9".getBytes(OTHER_CHARSET), Files.readAllBytes(path));
+    }
+
+    @Test
+    void testSetBufferSizeCheckerNull() {
+        final Builder builder = builder().setBufferSizeMax(2).setBufferSizeChecker(size -> 1);
+        assertEquals(1, builder.setBufferSize(3).getBufferSize());
+        builder.setBufferSizeChecker(null);
+        assertEquals(2, builder.setBufferSize(2).getBufferSize());
+        assertThrows(IllegalArgumentException.class, () -> builder.setBufferSize(3));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { -1, 0 })
+    void testSetBufferSizeDefault(final int reset) {
+        final Builder builder = builder();
+        assertEquals(IOUtils.DEFAULT_BUFFER_SIZE, builder.getBufferSizeDefault());
+        assertEquals(4, builder.setBufferSizeDefault(4).getBufferSizeDefault());
+        assertEquals(4, builder.setBufferSize(reset).getBufferSize());
+        assertEquals(IOUtils.DEFAULT_BUFFER_SIZE, builder.setBufferSizeDefault(reset).getBufferSizeDefault());
+    }
+
+    @Test
+    void testSetBufferSizeInteger() {
+        final Builder builder = builder().setBufferSizeDefault(4);
+        assertEquals(3, builder.setBufferSize(Integer.valueOf(3)).getBufferSize());
+        assertEquals(4, builder.setBufferSize(null).getBufferSize());
     }
 
     @ParameterizedTest

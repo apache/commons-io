@@ -80,7 +80,12 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     /**
      * The default checking behavior for a buffer size request. Throws a {@link IllegalArgumentException} by default.
      */
-    private final IntUnaryOperator defaultSizeChecker = size -> size > bufferSizeMax ? throwIae(size, bufferSizeMax) : size;
+    private final IntUnaryOperator defaultSizeChecker = size -> {
+        if (size > bufferSizeMax) {
+            throw new IllegalArgumentException(String.format("Request %,d exceeds maximum %,d", size, bufferSizeMax));
+        }
+        return size;
+    };
 
     /**
      * The checking behavior for a buffer size request.
@@ -420,9 +425,5 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     public B setOpenOptions(final OpenOption... openOptions) {
         this.openOptions = openOptions != null ? openOptions.clone() : DEFAULT_OPEN_OPTIONS;
         return asThis();
-    }
-
-    private int throwIae(final int size, final int max) {
-        throw new IllegalArgumentException(String.format("Request %,d exceeds maximum %,d", size, max));
     }
 }
