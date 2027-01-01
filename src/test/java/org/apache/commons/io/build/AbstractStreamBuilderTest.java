@@ -73,25 +73,46 @@ class AbstractStreamBuilderTest {
 
     }
 
+    /**
+     * Runs a test while the builder's origin is open.
+     */
+    @FunctionalInterface
+    private interface BuilderFixture {
+
+        void run(Builder builder, IOConsumer<Builder> test) throws IOException;
+    }
+
     private static final Charset OTHER_CHARSET = Charset.defaultCharset().equals(StandardCharsets.UTF_8) ? StandardCharsets.ISO_8859_1 : StandardCharsets.UTF_8;
 
-    private static Stream<IOConsumer<Builder>> fileBasedConfigurers() throws URISyntaxException {
+    private static Stream<BuilderFixture> fileBasedFixtures() throws URISyntaxException {
         final URI uri = Objects.requireNonNull(AbstractStreamBuilderTest.class.getResource(AbstractOriginTest.FILE_RES_RO), AbstractOriginTest.FILE_RES_RO)
                 .toURI();
         final Path path = Paths.get(AbstractOriginTest.FILE_NAME_RO);
         // @formatter:off
         return Stream.of(
-                b -> b.setByteArray(ArrayUtils.EMPTY_BYTE_ARRAY),
-                b -> b.setFile(AbstractOriginTest.FILE_NAME_RO),
-                b -> b.setFile(path.toFile()),
-                b -> b.setPath(AbstractOriginTest.FILE_NAME_RO),
-                b -> b.setPath(path),
-                b -> b.setRandomAccessFile(new RandomAccessFile(AbstractOriginTest.FILE_NAME_RO, "r")),
+                (b, test) -> test.accept(b.setByteArray(ArrayUtils.EMPTY_BYTE_ARRAY)),
+                (b, test) -> test.accept(b.setFile(AbstractOriginTest.FILE_NAME_RO)),
+                (b, test) -> test.accept(b.setFile(path.toFile())),
+                (b, test) -> test.accept(b.setPath(AbstractOriginTest.FILE_NAME_RO)),
+                (b, test) -> test.accept(b.setPath(path)),
+                (b, test) -> {
+                    try (RandomAccessFile file = new RandomAccessFile(AbstractOriginTest.FILE_NAME_RO, "r")) {
+                        test.accept(b.setRandomAccessFile(file));
+                    }
+                },
                 // We can convert FileInputStream to ReadableByteChannel, but not the reverse.
                 // Therefore, we don't use Files.newInputStream.
-                b -> b.setInputStream(new FileInputStream(AbstractOriginTest.FILE_NAME_RO)),
-                b -> b.setChannel(Files.newByteChannel(path)),
-                b -> b.setURI(uri));
+                (b, test) -> {
+                    try (FileInputStream input = new FileInputStream(AbstractOriginTest.FILE_NAME_RO)) {
+                        test.accept(b.setInputStream(input));
+                    }
+                },
+                (b, test) -> {
+                    try (SeekableByteChannel channel = Files.newByteChannel(path)) {
+                        test.accept(b.setChannel(channel));
+                    }
+                },
+                (b, test) -> test.accept(b.setURI(uri)));
         // @formatter:on
     }
 
@@ -110,16 +131,16 @@ class AbstractStreamBuilderTest {
     /**
      * Tests various ways to obtain a {@link SeekableByteChannel}.
      *
-     * @param configurer Lambda to configure the builder.
+     * @param fixture Configures the builder and closes any resources it opens.
      */
     @ParameterizedTest
-    @MethodSource("fileBasedConfigurers")
-    void getGetSeekableByteChannel(final IOConsumer<Builder> configurer) throws Exception {
-        final Builder builder = builder();
-        configurer.accept(builder);
-        try (ReadableByteChannel channel = assertDoesNotThrow(() -> builder.getChannel(SeekableByteChannel.class))) {
-            assertTrue(channel.isOpen());
-        }
+    @MethodSource("fileBasedFixtures")
+    void getGetSeekableByteChannel(final BuilderFixture fixture) throws IOException {
+        fixture.run(builder(), builder -> {
+            try (ReadableByteChannel channel = assertDoesNotThrow(() -> builder.getChannel(SeekableByteChannel.class))) {
+                assertTrue(channel.isOpen());
+            }
+        });
     }
 
     @Test
@@ -138,14 +159,12 @@ class AbstractStreamBuilderTest {
     /**
      * Tests various ways to obtain a byte array.
      *
-     * @param configurer configures a builder.
+     * @param fixture Configures the builder and closes any resources it opens.
      */
     @ParameterizedTest
-    @MethodSource("fileBasedConfigurers")
-    void testGetByteArray(final IOConsumer<Builder> configurer) throws Exception {
-        final Builder builder = builder();
-        configurer.accept(builder);
-        assertNotNull(builder.getByteArray());
+    @MethodSource("fileBasedFixtures")
+    void testGetByteArray(final BuilderFixture fixture) throws IOException {
+        fixture.run(builder(), builder -> assertNotNull(builder.getByteArray()));
     }
 
     @Test
@@ -168,16 +187,16 @@ class AbstractStreamBuilderTest {
     /**
      * Tests various ways to obtain a {@link InputStream}.
      *
-     * @param configurer configures a builder.
+     * @param fixture Configures the builder and closes any resources it opens.
      */
     @ParameterizedTest
-    @MethodSource("fileBasedConfigurers")
-    void testGetInputStream(final IOConsumer<Builder> configurer) throws Exception {
-        final Builder builder = builder();
-        configurer.accept(builder);
-        try (InputStream inputStream = builder.getInputStream()) {
-            assertNotNull(inputStream);
-        }
+    @MethodSource("fileBasedFixtures")
+    void testGetInputStream(final BuilderFixture fixture) throws IOException {
+        fixture.run(builder(), builder -> {
+            try (InputStream inputStream = builder.getInputStream()) {
+                assertNotNull(inputStream);
+            }
+        });
     }
 
     @Test
