@@ -17,6 +17,7 @@
 
 package org.apache.commons.io.build;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -31,17 +32,24 @@ import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousFileChannel;
 import java.nio.channels.Channel;
 import java.nio.channels.Channels;
+import java.nio.channels.NonWritableChannelException;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.channels.WritableByteChannel;
 import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.util.stream.Stream;
 
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.io.build.AbstractOrigin.ByteArrayOrigin;
 import org.apache.commons.io.build.AbstractOrigin.ChannelOrigin;
+import org.apache.commons.io.build.AbstractOrigin.CharSequenceOrigin;
 import org.apache.commons.io.build.AbstractOrigin.FileOrigin;
 import org.apache.commons.io.build.AbstractOrigin.InputStreamOrigin;
 import org.apache.commons.io.build.AbstractOrigin.OutputStreamOrigin;
@@ -53,9 +61,11 @@ import org.apache.commons.io.build.AbstractOrigin.WriterOrigin;
 import org.apache.commons.io.test.ThrowOnCloseInputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Tests resource ownership when {@link AbstractOrigin#getChannel(Class, OpenOption...)} rejects a channel.
+ * Tests channel access and resource ownership in {@link AbstractOrigin#getChannel(Class, OpenOption...)}.
  */
 class AbstractOriginChannelTest {
 
@@ -63,6 +73,26 @@ class AbstractOriginChannelTest {
 
     private static UnsupportedOperationException assertChannelRejected(final AbstractOrigin<?, ?> origin) {
         return assertThrows(UnsupportedOperationException.class, () -> origin.getChannel(AsynchronousFileChannel.class));
+    }
+
+    private static void assertReadOnlyChannel(final AbstractOrigin<?, ?> origin, final OpenOption... options) throws IOException {
+        final byte[] expected = origin.getByteArray().clone();
+        try (SeekableByteChannel channel = origin.getChannel(SeekableByteChannel.class, options)) {
+            channel.position(1);
+            assertThrows(NonWritableChannelException.class, () -> channel.write(ByteBuffer.wrap(new byte[] { 42 })));
+            assertThrows(NonWritableChannelException.class, () -> channel.truncate(0));
+            assertEquals(1, channel.position());
+            assertEquals(expected.length, channel.size());
+            final ByteBuffer buffer = ByteBuffer.allocate(expected.length);
+            channel.position(0);
+            assertEquals(expected.length, channel.read(buffer));
+            assertArrayEquals(expected, buffer.array());
+            assertArrayEquals(expected, origin.getByteArray());
+        }
+    }
+
+    static Stream<AbstractOrigin<?, ?>> readOnlyOrigins() {
+        return Stream.of(new ByteArrayOrigin(new byte[] { 1, 2, 3 }), new CharSequenceOrigin("abc"));
     }
 
     private Channel openedChannel;
@@ -156,6 +186,34 @@ class AbstractOriginChannelTest {
             assertEquals('1', input.read());
             assertChannelRejected(new OutputStreamOrigin(output));
             output.write('a');
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("readOnlyOrigins")
+    void testReadOnlyChannel(final AbstractOrigin<?, ?> origin) throws IOException {
+        assertReadOnlyChannel(origin, StandardOpenOption.READ);
+    }
+
+    @ParameterizedTest
+    @MethodSource("readOnlyOrigins")
+    void testReadOnlyChannelByDefault(final AbstractOrigin<?, ?> origin) throws IOException {
+        assertReadOnlyChannel(origin);
+    }
+
+    @ParameterizedTest
+    @MethodSource("readOnlyOrigins")
+    void testReadOnlyChannelRejectsWriteOptions(final AbstractOrigin<?, ?> origin) {
+        assertThrows(UnsupportedOperationException.class, () -> origin.getChannel(SeekableByteChannel.class, StandardOpenOption.APPEND));
+        assertThrows(UnsupportedOperationException.class,
+                () -> origin.getChannel(SeekableByteChannel.class, StandardOpenOption.READ, StandardOpenOption.WRITE));
+    }
+
+    @ParameterizedTest
+    @MethodSource("readOnlyOrigins")
+    void testReadOnlyChannelThroughWritableByteChannel(final AbstractOrigin<?, ?> origin) throws IOException {
+        try (WritableByteChannel channel = origin.getChannel(WritableByteChannel.class)) {
+            assertThrows(NonWritableChannelException.class, () -> channel.write(ByteBuffer.allocate(1)));
         }
     }
 }

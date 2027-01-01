@@ -462,12 +462,7 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
         @Override
         protected Channel getChannel(final OpenOption... options) throws IOException {
-            for (final OpenOption option : options) {
-                if (option == StandardOpenOption.WRITE) {
-                    throw new UnsupportedOperationException("Only READ is supported for byte[] origins: " + Arrays.toString(options));
-                }
-            }
-            return ByteArraySeekableByteChannel.wrap(getByteArray());
+            return newReadOnlyChannel(this, "byte[]", options);
         }
 
         /**
@@ -583,12 +578,7 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
 
         @Override
         protected Channel getChannel(final OpenOption... options) throws IOException {
-            for (final OpenOption option : options) {
-                if (option == StandardOpenOption.WRITE) {
-                    throw new UnsupportedOperationException("Only READ is supported for CharSequence origins: " + Arrays.toString(options));
-                }
-            }
-            return ByteArraySeekableByteChannel.wrap(getByteArray());
+            return newReadOnlyChannel(this, "CharSequence", options);
         }
 
         /**
@@ -1171,6 +1161,25 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
             // No conversion
             return get();
         }
+    }
+
+    /**
+     * Creates a read-only channel over the origin's bytes.
+     *
+     * @param origin     The origin to read.
+     * @param originType The origin type for error messages.
+     * @param options    The requested open options.
+     * @return A read-only channel.
+     * @throws IOException                   if the origin cannot be read.
+     * @throws UnsupportedOperationException if writing or appending is requested.
+     */
+    private static Channel newReadOnlyChannel(final AbstractOrigin<?, ?> origin, final String originType, final OpenOption... options) throws IOException {
+        for (final OpenOption option : options) {
+            if (option == StandardOpenOption.WRITE || option == StandardOpenOption.APPEND) {
+                throw new UnsupportedOperationException("Only READ is supported for " + originType + " origins: " + Arrays.toString(options));
+            }
+        }
+        return ByteArraySeekableByteChannel.builder().setByteArray(origin.getByteArray()).setOpenOptions(StandardOpenOption.READ).get();
     }
 
     /**
