@@ -16,11 +16,15 @@
  */
 package org.apache.commons.io.build;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.StringWriter;
 import java.io.Writer;
+import java.nio.charset.Charset;
 import java.nio.file.OpenOption;
 import java.nio.file.StandardOpenOption;
 
@@ -105,6 +109,17 @@ class WriterStreamOriginTest extends AbstractOriginTest<Writer, WriterOrigin> {
 
     @Override
     @Test
+    void testGetOutputStream() throws IOException {
+        final Charset charset = Charset.defaultCharset();
+        final byte[] bytes = "caf\u00e9".getBytes(charset);
+        try (OutputStream output = getOriginRw().getOutputStream()) {
+            output.write(bytes);
+        }
+        assertEquals(new String(bytes, charset), getOriginRw().get().toString());
+    }
+
+    @Override
+    @Test
     void testGetPath() {
         // Cannot convert a Writer to a Path.
         assertThrows(UnsupportedOperationException.class, super::testGetPath);
@@ -137,6 +152,13 @@ class WriterStreamOriginTest extends AbstractOriginTest<Writer, WriterOrigin> {
     void testGetReader() {
         // Cannot convert a Writer to a Reader.
         assertThrows(UnsupportedOperationException.class, super::testGetReader);
+    }
+
+    @Override
+    @Test
+    void testGetWriter() throws IOException {
+        assertSame(getOriginRw().get(), getOriginRw().getWriter(Charset.defaultCharset()));
+        assertSame(getOriginRw().get(), getOriginRw().getWriter(null));
     }
 
     @Override

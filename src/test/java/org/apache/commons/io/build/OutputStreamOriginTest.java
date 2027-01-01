@@ -16,18 +16,25 @@
  */
 package org.apache.commons.io.build;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.Writer;
+import java.nio.charset.Charset;
 import java.nio.file.OpenOption;
 import java.nio.file.StandardOpenOption;
 
+import org.apache.commons.io.CharsetsTest;
 import org.apache.commons.io.build.AbstractOrigin.OutputStreamOrigin;
 import org.apache.commons.io.output.ByteArrayOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 
 /**
  * Tests {@link OutputStreamOrigin}.
@@ -105,6 +112,12 @@ class OutputStreamOriginTest extends AbstractOriginTest<OutputStream, OutputStre
 
     @Override
     @Test
+    void testGetOutputStream() throws IOException {
+        assertSame(getOriginRw().get(), getOriginRw().getOutputStream());
+    }
+
+    @Override
+    @Test
     void testGetPath() {
         // Cannot convert a OutputStream to a Path.
         assertThrows(UnsupportedOperationException.class, super::testGetPath);
@@ -137,6 +150,18 @@ class OutputStreamOriginTest extends AbstractOriginTest<OutputStream, OutputStre
     void testGetReader() {
         // Cannot convert a OutputStream to a Reader.
         assertThrows(UnsupportedOperationException.class, super::testGetReader);
+    }
+
+    @ParameterizedTest
+    @MethodSource(CharsetsTest.REQUIRED_CHARSETS)
+    @NullSource
+    void testGetWriterEncodesToOutputStream(final Charset charset) throws IOException {
+        final String text = "caf\u00e9";
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (Writer writer = new OutputStreamOrigin(output).getWriter(charset)) {
+            writer.write(text);
+        }
+        assertArrayEquals(text.getBytes(charset != null ? charset : Charset.defaultCharset()), output.toByteArray());
     }
 
     @Override
