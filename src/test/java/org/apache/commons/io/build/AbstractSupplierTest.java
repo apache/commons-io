@@ -18,6 +18,7 @@
 package org.apache.commons.io.build;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import org.junit.jupiter.api.Test;
 
@@ -107,5 +108,12 @@ class AbstractSupplierTest {
         assertEquals("value1", foo.getBar1());
         assertEquals("value2", foo.getBar2());
         assertEquals("value3", foo.getBar3());
+    }
+
+    @Test
+    void testAsThis() {
+        final Builder builder = Foo.builder();
+        final Builder result = builder.asThis();
+        assertSame(builder, result);
     }
 }
