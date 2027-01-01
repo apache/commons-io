@@ -1,0 +1,161 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.commons.io.build;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.nio.channels.AsynchronousFileChannel;
+import java.nio.channels.Channel;
+import java.nio.channels.Channels;
+import java.nio.channels.SeekableByteChannel;
+import java.nio.file.Files;
+import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+import org.apache.commons.io.IOUtils;
+import org.apache.commons.io.build.AbstractOrigin.ChannelOrigin;
+import org.apache.commons.io.build.AbstractOrigin.FileOrigin;
+import org.apache.commons.io.build.AbstractOrigin.InputStreamOrigin;
+import org.apache.commons.io.build.AbstractOrigin.OutputStreamOrigin;
+import org.apache.commons.io.build.AbstractOrigin.PathOrigin;
+import org.apache.commons.io.build.AbstractOrigin.RandomAccessFileOrigin;
+import org.apache.commons.io.build.AbstractOrigin.ReaderOrigin;
+import org.apache.commons.io.build.AbstractOrigin.URIOrigin;
+import org.apache.commons.io.build.AbstractOrigin.WriterOrigin;
+import org.apache.commons.io.test.ThrowOnCloseInputStream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Tests resource ownership when {@link AbstractOrigin#getChannel(Class, OpenOption...)} rejects a channel.
+ */
+class AbstractOriginChannelTest {
+
+    private static final Path PATH = Paths.get(AbstractOriginTest.FILE_NAME_RO);
+
+    private static UnsupportedOperationException assertChannelRejected(final AbstractOrigin<?, ?> origin) {
+        return assertThrows(UnsupportedOperationException.class, () -> origin.getChannel(AsynchronousFileChannel.class));
+    }
+
+    private Channel openedChannel;
+
+    private void assertChannelClosed(final AbstractOrigin<?, ?> origin) throws IOException {
+        try {
+            assertChannelRejected(origin);
+            assertNotNull(openedChannel);
+            assertFalse(openedChannel.isOpen());
+        } finally {
+            IOUtils.close(openedChannel);
+        }
+    }
+
+    @Test
+    void testCloseFailureSuppressed() {
+        final URIOrigin origin = new URIOrigin(PATH.toUri()) {
+            @Override
+            protected Channel getChannel(final OpenOption... options) {
+                return Channels.newChannel(new ThrowOnCloseInputStream());
+            }
+        };
+        final UnsupportedOperationException exception = assertChannelRejected(origin);
+        assertEquals(1, exception.getSuppressed().length);
+        assertInstanceOf(IOException.class, exception.getSuppressed()[0]);
+    }
+
+    @Test
+    void testClosesFileChannel() throws IOException {
+        assertChannelClosed(new FileOrigin(PATH.toFile()) {
+            @Override
+            protected Channel getChannel(final OpenOption... options) throws IOException {
+                openedChannel = super.getChannel(options);
+                return openedChannel;
+            }
+        });
+    }
+
+    @Test
+    void testClosesPathChannel() throws IOException {
+        assertChannelClosed(new PathOrigin(PATH) {
+            @Override
+            protected Channel getChannel(final OpenOption... options) throws IOException {
+                openedChannel = super.getChannel(options);
+                return openedChannel;
+            }
+        });
+    }
+
+    @Test
+    void testClosesURIChannel() throws IOException {
+        assertChannelClosed(new URIOrigin(PATH.toUri()) {
+            @Override
+            protected Channel getChannel(final OpenOption... options) throws IOException {
+                openedChannel = super.getChannel(options);
+                return openedChannel;
+            }
+        });
+    }
+
+    @Test
+    void testKeepsChannelOpen() throws IOException {
+        try (SeekableByteChannel channel = Files.newByteChannel(PATH)) {
+            assertChannelRejected(new ChannelOrigin(channel));
+            assertTrue(channel.isOpen());
+        }
+    }
+
+    @Test
+    void testKeepsRandomAccessFileOpen() throws IOException {
+        try (RandomAccessFile file = new RandomAccessFile(PATH.toFile(), "r")) {
+            assertChannelRejected(new RandomAccessFileOrigin(file));
+            assertEquals('1', file.read());
+        }
+    }
+
+    @Test
+    void testKeepsReaderAndWriterOpen() throws IOException {
+        try (StringReader reader = new StringReader("a"); BufferedWriter writer = new BufferedWriter(new StringWriter())) {
+            assertChannelRejected(new ReaderOrigin(reader));
+            assertEquals('a', reader.read());
+            assertChannelRejected(new WriterOrigin(writer));
+            writer.write('a');
+        }
+    }
+
+    @Test
+    void testKeepsStreamsOpen(@TempDir final Path dir) throws IOException {
+        try (InputStream input = Files.newInputStream(PATH); OutputStream output = Files.newOutputStream(dir.resolve("out"))) {
+            assertChannelRejected(new InputStreamOrigin(input));
+            assertEquals('1', input.read());
+            assertChannelRejected(new OutputStreamOrigin(output));
+            output.write('a');
+        }
+    }
+}

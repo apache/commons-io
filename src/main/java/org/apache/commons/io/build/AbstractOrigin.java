@@ -1248,7 +1248,12 @@ public abstract class AbstractOrigin<T, B extends AbstractOrigin<T, B>> extends 
         if (channelType.isInstance(channel)) {
             return channelType.cast(channel);
         }
-        throw unsupportedChannelType(channelType);
+        final UnsupportedOperationException exception = unsupportedChannelType(channelType);
+        // Closing a channel that wraps a caller-supplied resource could also close that resource.
+        if (this instanceof FileOrigin || this instanceof PathOrigin || this instanceof URIOrigin) {
+            IOUtils.closeQuietlySuppress(channel, exception);
+        }
+        throw exception;
     }
 
     /**
