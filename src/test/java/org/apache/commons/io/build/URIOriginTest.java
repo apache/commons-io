@@ -19,6 +19,7 @@ package org.apache.commons.io.build;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.BufferedInputStream;
@@ -29,6 +30,9 @@ import java.io.OutputStream;
 import java.io.Reader;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.URL;
+import java.net.URLConnection;
+import java.net.URLStreamHandler;
 import java.nio.ByteBuffer;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.charset.Charset;
@@ -39,6 +43,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.build.AbstractOrigin.URIOrigin;
@@ -59,10 +64,59 @@ import com.sun.net.httpserver.HttpServer;
  */
 class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
 
+    /**
+     * Checks the connect timeout when connecting and the read timeout when opening the input stream.
+     * Runs in a child JVM because the URL stream handler factory is global and can only be set once.
+     */
+    public static class TimeoutHandler extends URLStreamHandler {
+
+        /**
+         * Exercises both HTTP entry points without making network requests.
+         *
+         * @param args Unused.
+         * @throws IOException if a stream or channel cannot be read.
+         */
+        public static void main(final String[] args) throws IOException {
+            URL.setURLStreamHandlerFactory(protocol -> "http".equals(protocol) || "https".equals(protocol) ? new TimeoutHandler() : null);
+            for (final URI uri : httpUris()) {
+                final URIOrigin origin = new URIOrigin(uri);
+                try (InputStream input = origin.getInputStream(URI_OPEN_OPTION)) {
+                    assertEquals(42, input.read());
+                }
+                try (ReadableByteChannel channel = origin.getChannel(ReadableByteChannel.class, URI_OPEN_OPTION)) {
+                    assertChannelContent(new byte[] { 42 }, channel);
+                }
+            }
+        }
+
+        @Override
+        protected URLConnection openConnection(final URL url) {
+            return new URLConnection(url) {
+                @Override
+                public void connect() {
+                    assertEquals(CONNECT_TIMEOUT_MILLIS, getConnectTimeout(), "Connect timeout");
+                    connected = true;
+                }
+
+                @Override
+                public InputStream getInputStream() {
+                    if (!connected) {
+                        connect();
+                    }
+                    assertEquals(READ_TIMEOUT_MILLIS, getReadTimeout(), "Read timeout");
+                    return new ByteArrayInputStream(new byte[] { 42 });
+                }
+            };
+        }
+    }
+
+    private static final int CONNECT_TIMEOUT_MILLIS = 60_123;
+    private static final int READ_TIMEOUT_MILLIS = 60_456;
+
     // @formatter:off
     private static final URIOpenOption URI_OPEN_OPTION = URIOpenOption.builder()
-            .setConnectTimeout(Duration.ofSeconds(60))
-            .setReadTimeout(Duration.ofSeconds(60))
+            .setConnectTimeout(Duration.ofMillis(CONNECT_TIMEOUT_MILLIS))
+            .setReadTimeout(Duration.ofMillis(READ_TIMEOUT_MILLIS))
             .get();
     // @formatter:on
 
@@ -223,6 +277,21 @@ class URIOriginTest extends AbstractOriginTest<URI, URIOrigin> {
         try (InputStream input = new ByteArrayInputStream(text.getBytes(Charset.defaultCharset()));
                 Reader reader = newHttpOrigin(uri, input).getReader(null)) {
             assertEquals(text, IOUtils.toString(reader));
+        }
+    }
+
+    @Test
+    void testHttpTimeouts() throws IOException, InterruptedException {
+        final String executable = Paths.get(System.getProperty("java.home"), "bin", "java").toString();
+        final String classPath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        final Path log = tempPath.resolve("timeouts.log");
+        final Process process = new ProcessBuilder(executable, "-cp", classPath, TimeoutHandler.class.getName())
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        try {
+            assertTrue(process.waitFor(30, TimeUnit.SECONDS), "Timeout handler JVM did not exit");
+            assertEquals(0, process.exitValue(), new String(Files.readAllBytes(log), StandardCharsets.UTF_8));
+        } finally {
+            process.destroyForcibly();
         }
     }
 
