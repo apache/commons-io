@@ -50,6 +50,11 @@ class ReaderOriginTest extends AbstractOriginTest<Reader, ReaderOrigin> {
         return new ReaderOrigin(new CharSequenceReader("World"));
     }
 
+    @Override
+    protected ReaderOrigin newReaderOrigin(final String text, final Charset charset) {
+        return new ReaderOrigin(new StringReader(text));
+    }
+
     /**
      * Tests that {@link ReaderOrigin#getByteArray()} preserves the default charset's replacement bytes for a trailing unpaired high surrogate.
      * <p>

@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.OpenOption;
 import java.nio.file.StandardOpenOption;
@@ -48,6 +49,11 @@ class CharSequenceOriginTest extends AbstractOriginTest<CharSequence, CharSequen
     @Override
     protected CharSequenceOrigin newOriginRw() {
         return new CharSequenceOrigin("World");
+    }
+
+    @Override
+    protected CharSequenceOrigin newReaderOrigin(final String text, final Charset charset) {
+        return new CharSequenceOrigin(text);
     }
 
     @Override

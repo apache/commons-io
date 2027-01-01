@@ -19,10 +19,12 @@ package org.apache.commons.io.build;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.ByteArrayInputStream;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.Charset;
 import java.nio.file.OpenOption;
 import java.nio.file.StandardOpenOption;
 
@@ -49,6 +51,11 @@ class InputStreamOriginTest extends AbstractOriginTest<InputStream, InputStreamO
     @Override
     protected InputStreamOrigin newOriginRw() {
         return new InputStreamOrigin(CharSequenceInputStream.builder().setCharSequence("World").get());
+    }
+
+    @Override
+    protected InputStreamOrigin newReaderOrigin(final String text, final Charset charset) {
+        return new InputStreamOrigin(new ByteArrayInputStream(text.getBytes(charset)));
     }
 
     @Test

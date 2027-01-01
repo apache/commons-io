@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Paths;
@@ -43,6 +44,11 @@ class ByteArrayOriginTest extends AbstractOriginTest<byte[], ByteArrayOrigin> {
     @Override
     protected ByteArrayOrigin newOriginRw() {
         return new ByteArrayOrigin(new byte[] { 1 });
+    }
+
+    @Override
+    protected ByteArrayOrigin newReaderOrigin(final String text, final Charset charset) {
+        return new ByteArrayOrigin(text.getBytes(charset));
     }
 
     @Test

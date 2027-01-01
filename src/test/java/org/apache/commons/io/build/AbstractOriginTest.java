@@ -102,6 +102,18 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
         assertEquals(IOUtils.EOF, channel.read(buffer));
     }
 
+    private void checkReader(final Charset charset) throws IOException {
+        final Charset encoding = charset != null ? charset : Charset.defaultCharset();
+        final String text = encoding.newEncoder().canEncode('\u00e9') ? "caf\u00e9" : "cafe";
+        final B origin = newReaderOrigin(text, encoding);
+        try (Reader reader = origin.getReader(charset)) {
+            assertNotNull(reader);
+            assertEquals(text, IOUtils.toString(reader), () -> "charset = " + charset);
+        } finally {
+            closeOrigin(origin);
+        }
+    }
+
     private void checkTransfer(final ByteBuffer buffer, final IOFunction<ByteBuffer, Integer> transfer) throws IOException {
         while (buffer.hasRemaining()) {
             final int position = buffer.position();
@@ -131,13 +143,14 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
 
     @AfterEach
     void cleanup() {
-        final T originRo = getOriginRo().get();
-        if (originRo instanceof Closeable) {
-            IOUtils.closeQuietly((Closeable) originRo);
-        }
-        final T originRw = getOriginRw().get();
-        if (originRw instanceof Closeable) {
-            IOUtils.closeQuietly((Closeable) originRw);
+        closeOrigin(getOriginRo());
+        closeOrigin(getOriginRw());
+    }
+
+    private void closeOrigin(final AbstractOrigin<T, B> origin) {
+        final T source = origin.get();
+        if (source instanceof Closeable) {
+            IOUtils.closeQuietly((Closeable) source);
         }
     }
 
@@ -164,6 +177,19 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
     protected abstract B newOriginRo() throws IOException;
 
     protected abstract B newOriginRw() throws IOException;
+
+    /**
+     * Creates a fresh origin for testing {@link AbstractOrigin#getReader(Charset)}.
+     *
+     * @param text The expected reader content.
+     * @param charset The charset to use for byte-based origins.
+     * @return The origin containing the test text.
+     * @throws IOException if an I/O error occurs.
+     */
+    protected B newReaderOrigin(final String text, final Charset charset) throws IOException {
+        Files.write(tempPath.resolve(FILE_NAME_RW), text.getBytes(charset));
+        return newOriginRw();
+    }
 
     protected void resetOriginRw() throws IOException {
         // No-op
@@ -297,18 +323,10 @@ public abstract class AbstractOriginTest<T, B extends AbstractOrigin<T, B>> {
 
     @Test
     void testGetReader() throws IOException {
-        try (Reader reader = getOriginRo().getReader(Charset.defaultCharset())) {
-            assertNotNull(reader);
-        }
-        setOriginRo(newOriginRo());
-        try (Reader reader = getOriginRo().getReader(null)) {
-            assertNotNull(reader);
-        }
-        setOriginRo(newOriginRo());
-        try (Reader reader = getOriginRo().getReader(StandardCharsets.UTF_8)) {
-            assertNotNull(reader);
-            assertEquals(getFixtureString(), IOUtils.toString(reader));
-        }
+        final Charset defaultCharset = Charset.defaultCharset();
+        checkReader(defaultCharset);
+        checkReader(null);
+        checkReader(defaultCharset.equals(StandardCharsets.UTF_16LE) ? StandardCharsets.UTF_8 : StandardCharsets.UTF_16LE);
     }
 
     @Test
