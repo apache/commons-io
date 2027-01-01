@@ -51,12 +51,12 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     private static final OpenOption[] DEFAULT_OPEN_OPTIONS = PathUtils.EMPTY_OPEN_OPTION_ARRAY;
 
     /**
-     * The buffer size, defaults to {@link IOUtils#DEFAULT_BUFFER_SIZE} ({@value IOUtils#DEFAULT_BUFFER_SIZE}).
+     * The buffer size, initially {@link IOUtils#DEFAULT_BUFFER_SIZE} ({@value org.apache.commons.io.IOUtils#DEFAULT_BUFFER_SIZE}).
      */
     private int bufferSize = IOUtils.DEFAULT_BUFFER_SIZE;
 
     /**
-     * The buffer size, defaults to {@link IOUtils#DEFAULT_BUFFER_SIZE} ({@value IOUtils#DEFAULT_BUFFER_SIZE}).
+     * The default buffer size, initially {@link IOUtils#DEFAULT_BUFFER_SIZE} ({@value org.apache.commons.io.IOUtils#DEFAULT_BUFFER_SIZE}).
      */
     private int bufferSizeDefault = IOUtils.DEFAULT_BUFFER_SIZE;
 
@@ -105,18 +105,18 @@ public abstract class AbstractStreamBuilder<T, B extends AbstractStreamBuilder<T
     }
 
     /**
-     * Gets the buffer size, defaults to {@link IOUtils#DEFAULT_BUFFER_SIZE} ({@value IOUtils#DEFAULT_BUFFER_SIZE}).
+     * Gets the buffer size, initially {@link IOUtils#DEFAULT_BUFFER_SIZE} ({@value org.apache.commons.io.IOUtils#DEFAULT_BUFFER_SIZE}).
      *
-     * @return The buffer size, defaults to {@link IOUtils#DEFAULT_BUFFER_SIZE} ({@value IOUtils#DEFAULT_BUFFER_SIZE}).
+     * @return The buffer size, initially {@link IOUtils#DEFAULT_BUFFER_SIZE} ({@value org.apache.commons.io.IOUtils#DEFAULT_BUFFER_SIZE}).
      */
     public int getBufferSize() {
         return bufferSize;
     }
 
     /**
-     * Gets the buffer size default, defaults to {@link IOUtils#DEFAULT_BUFFER_SIZE} ({@value IOUtils#DEFAULT_BUFFER_SIZE}).
+     * Gets the default buffer size, initially {@link IOUtils#DEFAULT_BUFFER_SIZE} ({@value org.apache.commons.io.IOUtils#DEFAULT_BUFFER_SIZE}).
      *
-     * @return The buffer size default, defaults to {@link IOUtils#DEFAULT_BUFFER_SIZE} ({@value IOUtils#DEFAULT_BUFFER_SIZE}).
+     * @return The default buffer size, initially {@link IOUtils#DEFAULT_BUFFER_SIZE} ({@value org.apache.commons.io.IOUtils#DEFAULT_BUFFER_SIZE}).
      */
     public int getBufferSizeDefault() {
         return bufferSizeDefault;
